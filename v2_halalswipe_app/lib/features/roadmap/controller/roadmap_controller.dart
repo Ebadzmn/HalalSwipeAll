@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../core/constants/api_endpoints.dart';
+import '../../../core/services/service_locator.dart';
 import '../models/roadmap_model.dart';
 
 class RoadmapController extends ChangeNotifier {
@@ -11,9 +13,12 @@ class RoadmapController extends ChangeNotifier {
   // Active serious connections keyed by connectionId (or partnerId)
   final Map<String, SeriousConnection> _connections = {};
   final Map<String, PrivateUserReflection> _privateReflections = {};
+  bool _isLoading = false;
 
   // Currently inspected connection
   String? _activeConnectionId;
+
+  bool get isLoading => _isLoading;
 
   SeriousConnection? get activeConnection =>
       _activeConnectionId != null ? _connections[_activeConnectionId] : null;
@@ -31,6 +36,7 @@ class RoadmapController extends ChangeNotifier {
   void setActiveConnection(String connectionId) {
     _activeConnectionId = connectionId;
     notifyListeners();
+    fetchRoadmapProgress(connectionId);
   }
 
   void _initSampleConnections() {
@@ -99,6 +105,103 @@ class RoadmapController extends ChangeNotifier {
     );
   }
 
+  /// Fetch roadmap live progress from backend
+  Future<void> fetchRoadmapProgress(String matchId) async {
+    try {
+      _isLoading = true;
+      final response = await ServiceLocator.networkCaller.getRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.roadmap(matchId),
+      );
+
+      if (response.isSuccess && response.data != null) {
+        final data = response.data!['data'] ?? response.data!;
+        final currentStageNum = data['currentStageNumber'] as int? ?? 1;
+        final rawTopics = (data['completedTopics'] as List<dynamic>?) ?? [];
+        final rawTopicDetails = (data['topicDetails'] as List<dynamic>?) ?? [];
+        final rawHistory = (data['stageHistory'] as List<dynamic>?) ?? [];
+
+        final completedTopics = rawTopics
+            .map((t) => Stage4Topic.values.firstWhere(
+                  (val) => val.name == t.toString(),
+                  orElse: () => Stage4Topic.deen,
+                ))
+            .toSet();
+
+        final Map<Stage4Topic, TopicAgreementDetail> topicDetailsMap = {};
+        for (final item in rawTopicDetails) {
+          final tKey = item['topicKey']?.toString() ?? '';
+          final matchingTopic = Stage4Topic.values.firstWhere(
+            (t) => t.name == tKey,
+            orElse: () => Stage4Topic.deen,
+          );
+          topicDetailsMap[matchingTopic] = TopicAgreementDetail(
+            topic: matchingTopic,
+            status: item['status']?.toString() ?? 'PENDING',
+            isMyAgreed: item['isMyAgreed'] == true,
+            isPartnerAgreed: item['isPartnerAgreed'] == true,
+            notes: item['notes']?.toString(),
+            lastDiscussedAt: item['lastDiscussedAt'] != null
+                ? DateTime.tryParse(item['lastDiscussedAt'].toString())
+                : null,
+          );
+        }
+
+        final List<StageHistoryMilestone> stageHistory = [];
+        for (final h in rawHistory) {
+          final sNum = h['stageNumber'] as int? ?? 1;
+          final mappedStage = RoadmapStage.values.firstWhere(
+            (s) => s.stageNumber == sNum,
+            orElse: () => RoadmapStage.match,
+          );
+          stageHistory.add(
+            StageHistoryMilestone(
+              stage: mappedStage,
+              title: h['title']?.toString() ?? mappedStage.title,
+              startedAt: h['startedAt'] != null
+                  ? DateTime.tryParse(h['startedAt'].toString()) ?? DateTime.now()
+                  : DateTime.now(),
+              completedAt: h['completedAt'] != null
+                  ? DateTime.tryParse(h['completedAt'].toString())
+                  : null,
+              daysSpent: h['daysSpent'] as int? ?? 1,
+              isCompleted: h['isCompleted'] == true,
+            ),
+          );
+        }
+
+        final conn = _connections[matchId];
+        if (conn != null) {
+          final mappedStage = RoadmapStage.values.firstWhere(
+            (s) => s.stageNumber == currentStageNum,
+            orElse: () => conn.currentStage,
+          );
+
+          _connections[matchId] = conn.copyWith(
+            currentStage: mappedStage,
+            completedTopics: completedTopics,
+            topicDetails: topicDetailsMap,
+            stageHistory: stageHistory,
+            daysInCurrentStage: data['daysInCurrentStage'] as int? ?? conn.daysInCurrentStage,
+            totalJourneyDays: data['totalDaysInJourney'] as int? ?? conn.totalJourneyDays,
+            isMyStageApproved: data['isMyStageApproved'] == true,
+            isPartnerStageApproved: data['isPartnerStageApproved'] == true,
+            partnerApprovalStatus: data['partnerApprovalStatus']?.toString() ?? 'NEITHER_APPROVED',
+            status: data['status'] == 'completed'
+                ? SeriousConnectionStatus.completed
+                : data['status'] == 'paused'
+                    ? SeriousConnectionStatus.paused
+                    : SeriousConnectionStatus.active,
+          );
+        }
+      }
+    } catch (_) {
+      // Keep offline/local state if network call fails
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
   /// Activate a new serious exploration connection (mutual agreement)
   SeriousConnection activateSeriousConnection({
     required String connectionId,
@@ -131,7 +234,7 @@ class RoadmapController extends ChangeNotifier {
   }
 
   /// Advance to a specific stage
-  void advanceStage(String connectionId, RoadmapStage nextStage) {
+  Future<void> advanceStage(String connectionId, RoadmapStage nextStage) async {
     final conn = _connections[connectionId];
     if (conn == null) return;
 
@@ -143,10 +246,20 @@ class RoadmapController extends ChangeNotifier {
           : conn.status,
     );
     notifyListeners();
+
+    // Async sync with backend
+    try {
+      await ServiceLocator.networkCaller.postRequest(
+        endpoint: ApiEndpoints.roadmapApprove(connectionId),
+        body: {
+          'stage': nextStage.name,
+        },
+      );
+    } catch (_) {}
   }
 
   /// Toggle or set completion of Stage 4 topics
-  void toggleTopicCompletion(String connectionId, Stage4Topic topic) {
+  Future<void> toggleTopicCompletion(String connectionId, Stage4Topic topic) async {
     final conn = _connections[connectionId];
     if (conn == null) return;
 
@@ -162,6 +275,16 @@ class RoadmapController extends ChangeNotifier {
       updatedAt: DateTime.now(),
     );
     notifyListeners();
+
+    // Async sync with backend
+    try {
+      await ServiceLocator.networkCaller.postRequest(
+        endpoint: ApiEndpoints.roadmapTopicToggle(connectionId),
+        body: {
+          'topic': topic.name,
+        },
+      );
+    } catch (_) {}
   }
 
   /// Run compatibility re-check (unlocked after 8 topics completed)
@@ -177,35 +300,57 @@ class RoadmapController extends ChangeNotifier {
   }
 
   /// Submit private intent reflection (Stage 3)
-  void submitPrivateIntent(
+  Future<void> submitPrivateIntent(
     String connectionId, {
     required NikahTimeline timeline,
     required String intentAnswer,
-  }) {
+  }) async {
     final current = _privateReflections[connectionId] ?? const PrivateUserReflection();
     _privateReflections[connectionId] = current.copyWith(
       myTimeline: timeline,
       myIntentAnswer: intentAnswer,
     );
     notifyListeners();
+
+    // Async sync with backend
+    try {
+      await ServiceLocator.networkCaller.postRequest(
+        endpoint: ApiEndpoints.roadmapReflection(connectionId),
+        body: {
+          'nikahTimeline': timeline.name,
+          'intentAnswer': intentAnswer,
+        },
+      );
+    } catch (_) {}
   }
 
   /// Submit private Stage 5 marriage checkpoint readiness
-  void submitPrivateCheckpoint(
+  Future<void> submitPrivateCheckpoint(
     String connectionId, {
     required bool isReady,
     String? reflectionNote,
-  }) {
+  }) async {
     final current = _privateReflections[connectionId] ?? const PrivateUserReflection();
     _privateReflections[connectionId] = current.copyWith(
       isReadyForFamilyInvolvement: isReady,
       privateNotes: reflectionNote,
     );
     notifyListeners();
+
+    // Async sync with backend
+    try {
+      await ServiceLocator.networkCaller.postRequest(
+        endpoint: ApiEndpoints.roadmapReflection(connectionId),
+        body: {
+          'isReadyForFamily': isReady,
+          'notes': reflectionNote,
+        },
+      );
+    } catch (_) {}
   }
 
   /// Pause the Roadmap
-  void pauseRoadmap(String connectionId, {String? reasonNote}) {
+  Future<void> pauseRoadmap(String connectionId, {String? reasonNote}) async {
     final conn = _connections[connectionId];
     if (conn == null) return;
 
@@ -216,10 +361,19 @@ class RoadmapController extends ChangeNotifier {
       updatedAt: DateTime.now(),
     );
     notifyListeners();
+
+    try {
+      await ServiceLocator.networkCaller.postRequest(
+        endpoint: ApiEndpoints.roadmapPause(connectionId),
+        body: {
+          'reason': reasonNote,
+        },
+      );
+    } catch (_) {}
   }
 
   /// Resume the Roadmap after pause
-  void resumeRoadmap(String connectionId) {
+  Future<void> resumeRoadmap(String connectionId) async {
     final conn = _connections[connectionId];
     if (conn == null) return;
 
@@ -230,6 +384,12 @@ class RoadmapController extends ChangeNotifier {
       updatedAt: DateTime.now(),
     );
     notifyListeners();
+
+    try {
+      await ServiceLocator.networkCaller.postRequest(
+        endpoint: ApiEndpoints.roadmapPause(connectionId),
+      );
+    } catch (_) {}
   }
 
   /// End connection with optional private reason
@@ -274,12 +434,12 @@ class RoadmapController extends ChangeNotifier {
   }
 
   /// Schedule Barakah Room meeting
-  void scheduleBarakahMeeting(
+  Future<void> scheduleBarakahMeeting(
     String connectionId, {
     required DateTime scheduledTime,
     required String chaperoneName,
     String? note,
-  }) {
+  }) async {
     final conn = _connections[connectionId];
     if (conn == null) return;
 
@@ -296,6 +456,19 @@ class RoadmapController extends ChangeNotifier {
       updatedAt: DateTime.now(),
     );
     notifyListeners();
+
+    // Async sync with backend
+    try {
+      await ServiceLocator.networkCaller.postRequest(
+        endpoint: ApiEndpoints.roadmapBarakahSchedule,
+        body: {
+          'matchId': connectionId,
+          'scheduledAt': scheduledTime.toIso8601String(),
+          'waliName': chaperoneName,
+          'agendaNote': note,
+        },
+      );
+    } catch (_) {}
   }
 
   /// Toggle real world checklist tasks in Stage 7
@@ -317,3 +490,4 @@ class RoadmapController extends ChangeNotifier {
     notifyListeners();
   }
 }
+

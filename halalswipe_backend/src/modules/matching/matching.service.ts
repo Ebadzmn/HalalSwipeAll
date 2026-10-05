@@ -250,6 +250,14 @@ export class MatchingService {
   }
 
   async handleSwipe(swiperId: string, swipedId: string, action: 'PASS' | 'LIKE' | 'SUPERLIKE') {
+    if (swiperId === swipedId) {
+      return {
+        actionRecorded: false,
+        isMatch: false,
+        match: null,
+      };
+    }
+
     // Record swipe
     await Swipe.findOneAndUpdate(
       { swiperId, swipedId },
@@ -276,7 +284,7 @@ export class MatchingService {
         const score = p1 && p2 ? MatchingAlgorithm.calculateCompatibility(p1, p2) : 75;
 
         const u1 = swiperId < swipedId ? swiperId : swipedId;
-        const u2 = swiperId < swipedId ? swiperId : swiperId;
+        const u2 = swiperId < swipedId ? swipedId : swiperId;
 
         matchRecord = await Match.findOneAndUpdate(
           { user1Id: u1, user2Id: u2 },
@@ -302,6 +310,11 @@ export class MatchingService {
   async getMatchesAndConversations(userId: string) {
     const userObjectId = new mongoose.Types.ObjectId(userId);
 
+    // Clean up any legacy corrupted self-matches if present
+    await Match.deleteMany({
+      $expr: { $eq: ['$user1Id', '$user2Id'] },
+    }).catch(() => {});
+
     // Find all active matches for current user
     const matches = await Match.find({
       $or: [{ user1Id: userObjectId }, { user2Id: userObjectId }],
@@ -312,7 +325,14 @@ export class MatchingService {
     const conversations: any[] = [];
 
     for (const match of matches) {
+      if (match.user1Id.toString() === match.user2Id.toString()) {
+        continue;
+      }
+
       const partnerId = match.user1Id.toString() === userId ? match.user2Id : match.user1Id;
+      if (partnerId.toString() === userId) {
+        continue;
+      }
       const partnerProfile = await Profile.findOne({ userId: partnerId });
       if (!partnerProfile) continue;
 
@@ -335,13 +355,29 @@ export class MatchingService {
       };
 
       if (!lastMsg) {
-        // Unstarted chat => New match
+        // Unstarted chat => New match story bar
         newMatches.push({
           matchId: match._id.toString(),
           partner: partnerData,
           compatibilityScore: match.compatibilityScore || 85,
           currentStage: match.currentStage,
           matchedAt: match.createdAt,
+        });
+
+        // Also include in conversations list so it is immediately clickable in the message list
+        conversations.push({
+          matchId: match._id.toString(),
+          partner: partnerData,
+          lastMessage: {
+            text: '✨ You matched! Tap to say As-salamu alaykum',
+            senderId: '',
+            timestamp: match.createdAt,
+            isRead: true,
+          },
+          unreadCount: 0,
+          currentStage: match.currentStage,
+          compatibilityScore: match.compatibilityScore || 85,
+          updatedAt: match.createdAt,
         });
       } else {
         // Active conversation

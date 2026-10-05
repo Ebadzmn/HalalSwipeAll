@@ -220,65 +220,163 @@ class _RoadmapJourneyPageState extends State<RoadmapJourneyPage> {
         // Top Overview Banner
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           color: Colors.white,
-          child: Row(
+          child: Column(
             children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Color(0xFFFDE8EF),
-                ),
-                child: ClipOval(
-                  child: Image.network(
-                    connection.partnerPhoto,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => const Center(
-                      child: Icon(Icons.person_rounded, color: AppColors.primaryBurgundy, size: 28),
+              Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Color(0xFFFDE8EF),
+                    ),
+                    child: ClipOval(
+                      child: Image.network(
+                        connection.partnerPhoto,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) => const Center(
+                          child: Icon(Icons.person_rounded, color: AppColors.primaryBurgundy, size: 28),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Stage ${connection.currentStage.stageNumber} of 7 — ${connection.currentStage.title}',
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Stage ${connection.currentStage.stageNumber} of 7 — ${connection.currentStage.title}',
+                          style: GoogleFonts.inter(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primaryBurgundy,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          connection.currentStage == RoadmapStage.talkSeriously
+                              ? '${connection.completedTopicsCount} of 8 pillars aligned'
+                              : connection.currentStage.shortDescription,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(fontSize: 12, color: AppColors.mutedText),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDE8EF),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      '${(connection.overallProgress * 100).toInt()}%',
                       style: GoogleFonts.inter(
-                        fontSize: 14.5,
+                        fontSize: 13,
                         fontWeight: FontWeight.w700,
                         color: AppColors.primaryBurgundy,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      connection.currentStage == RoadmapStage.talkSeriously
-                          ? '${connection.completedTopicsCount} of 8 conversations completed'
-                          : connection.currentStage.shortDescription,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(fontSize: 12, color: AppColors.mutedText),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Multi-Day Pacing & Duration Strip
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFBF8F9),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFF1E6EA)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.hourglass_top_rounded, size: 16, color: AppColors.primaryBurgundy),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Day ${connection.totalJourneyDays} of Journey • ${connection.daysInCurrentStage} ${connection.daysInCurrentStage == 1 ? "day" : "days"} in this stage',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF5E0B25),
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: () => _showTimelineMilestonesModal(context, connection),
+                      child: Row(
+                        children: [
+                          Text(
+                            'Milestones',
+                            style: GoogleFonts.inter(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0xFF8A1232),
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          const Icon(Icons.chevron_right_rounded, size: 14, color: Color(0xFF8A1232)),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: 8),
+
+              // Dual-Readiness Status Card
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFDE8EF),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Text(
-                  '${(connection.overallProgress * 100).toInt()}%',
-                  style: GoogleFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primaryBurgundy,
+                  color: connection.isMyStageApproved && connection.isPartnerStageApproved
+                      ? const Color(0xFFECFDF5)
+                      : const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: connection.isMyStageApproved && connection.isPartnerStageApproved
+                        ? const Color(0xFFA7F3D0)
+                        : const Color(0xFFFDE68A),
                   ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      connection.isMyStageApproved && connection.isPartnerStageApproved
+                          ? Icons.check_circle_rounded
+                          : Icons.info_outline_rounded,
+                      size: 16,
+                      color: connection.isMyStageApproved && connection.isPartnerStageApproved
+                          ? const Color(0xFF059669)
+                          : const Color(0xFFD97706),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        connection.isMyStageApproved && connection.isPartnerStageApproved
+                            ? 'Both aligned on this stage! Ready to progress.'
+                            : connection.isMyStageApproved
+                                ? 'You confirmed readiness • Waiting for ${connection.partnerName}'
+                                : connection.isPartnerStageApproved
+                                    ? '${connection.partnerName} is ready for next stage • Review when ready'
+                                    : 'Take your time to reflect and discuss at your own pace.',
+                        style: GoogleFonts.inter(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: connection.isMyStageApproved && connection.isPartnerStageApproved
+                              ? const Color(0xFF065F46)
+                              : const Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -716,4 +814,195 @@ class _RoadmapJourneyPageState extends State<RoadmapJourneyPage> {
       },
     );
   }
+
+  void _showTimelineMilestonesModal(BuildContext context, SeriousConnection connection) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.65,
+          minChildSize: 0.4,
+          maxChildSize: 0.9,
+          expand: false,
+          builder: (context, scrollController) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: ListView(
+                controller: scrollController,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFDE8EF),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(Icons.history_rounded, color: AppColors.primaryBurgundy, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Journey Timeline & Milestones',
+                              style: GoogleFonts.playfairDisplay(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.darkText,
+                              ),
+                            ),
+                            Text(
+                              'Day ${connection.totalJourneyDays} of Connection with ${connection.partnerName}',
+                              style: GoogleFonts.inter(fontSize: 12, color: AppColors.mutedText),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDF7F9),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFF6E2E8)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.favorite_outline_rounded, color: Color(0xFF9E1B42), size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Islamic marriage journeys progress naturally over days and weeks with Istikhara and deep family involvement.',
+                            style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF701A33), height: 1.35),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Stage Milestones & Pace',
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.darkText,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  ...RoadmapStage.values.map((stage) {
+                    final isPast = stage.stageNumber < connection.currentStage.stageNumber;
+                    final isCurrent = stage.stageNumber == connection.currentStage.stageNumber;
+                    final milestone = connection.stageHistory.firstWhere(
+                      (h) => h.stage == stage,
+                      orElse: () => StageHistoryMilestone(
+                        stage: stage,
+                        title: stage.title,
+                        startedAt: DateTime.now(),
+                        daysSpent: isCurrent ? connection.daysInCurrentStage : 0,
+                        isCompleted: isPast,
+                      ),
+                    );
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isCurrent
+                            ? const Color(0xFFFFF9FB)
+                            : (isPast ? const Color(0xFFF9FBFA) : Colors.white),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: isCurrent
+                              ? const Color(0xFFF6CCD8)
+                              : (isPast ? const Color(0xFFD1FAE5) : const Color(0xFFE2E8F0)),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isPast
+                                  ? const Color(0xFF10B981)
+                                  : (isCurrent ? AppColors.primaryBurgundy : const Color(0xFFE2E8F0)),
+                            ),
+                            child: Center(
+                              child: isPast
+                                  ? const Icon(Icons.check_rounded, color: Colors.white, size: 16)
+                                  : Text(
+                                      '${stage.stageNumber}',
+                                      style: TextStyle(
+                                        color: isCurrent ? Colors.white : const Color(0xFF64748B),
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Stage ${stage.stageNumber}: ${stage.title}',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13.5,
+                                    fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
+                                    color: isCurrent ? AppColors.primaryBurgundy : AppColors.darkText,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  isPast
+                                      ? 'Completed • Spent ${milestone.daysSpent} ${milestone.daysSpent == 1 ? "day" : "days"}'
+                                      : (isCurrent
+                                          ? 'Currently Active • Day ${connection.daysInCurrentStage} in this stage'
+                                          : 'Upcoming Milestone'),
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11.5,
+                                    color: isPast
+                                        ? const Color(0xFF059669)
+                                        : (isCurrent ? const Color(0xFFB45309) : AppColors.mutedText),
+                                    fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
 }
+

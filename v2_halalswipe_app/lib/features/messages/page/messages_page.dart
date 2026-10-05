@@ -126,6 +126,25 @@ class _MessagesPageState extends State<MessagesPage> {
           );
         }).toList();
 
+        final existingMatchIds = convList.map((c) => c.id).toSet();
+        for (final m in newMatchesList) {
+          if (!existingMatchIds.contains(m.matchId)) {
+            convList.insert(
+              0,
+              ConversationItem(
+                id: m.matchId,
+                partnerUserId: m.userId,
+                name: m.name,
+                avatarUrl: m.avatarUrl,
+                lastMessage: '✨ New Match! Tap to say As-salamu alaykum',
+                time: 'Just now',
+                isOnline: true,
+                stageTag: 'Stage 1 — Match',
+              ),
+            );
+          }
+        }
+
         setState(() {
           _newMatches = newMatchesList;
           _conversations = convList;
@@ -336,6 +355,7 @@ class _MessagesPageState extends State<MessagesPage> {
             Expanded(
               child: RefreshIndicator(
                 color: const Color(0xFF6E0D2A),
+                backgroundColor: Colors.white,
                 onRefresh: _fetchMatches,
                 child: _isLoading
                     ? const Center(
@@ -344,29 +364,37 @@ class _MessagesPageState extends State<MessagesPage> {
                         ),
                       )
                     : filteredConversations.isEmpty
-                        ? Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(Icons.forum_outlined, size: 48, color: Color(0xFFD4C5CA)),
-                                const SizedBox(height: 12),
-                                Text(
-                                  'No conversations yet',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF6E5E64),
+                        ? LayoutBuilder(
+                            builder: (context, constraints) => SingleChildScrollView(
+                              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                                child: Center(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(Icons.forum_outlined, size: 48, color: Color(0xFFD4C5CA)),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        'No conversations yet',
+                                        style: GoogleFonts.inter(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF6E5E64),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Match with someone on Discovery to start chatting!',
+                                        style: GoogleFonts.inter(
+                                          fontSize: 13,
+                                          color: const Color(0xFF9E8B92),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Match with someone on Discovery to start chatting!',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13,
-                                    color: const Color(0xFF9E8B92),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           )
                         : ListView.separated(
@@ -2228,10 +2256,15 @@ class _ChatDetailPageState extends State<_ChatDetailPage> with TickerProviderSta
                         decoration: const BoxDecoration(
                           color: Color(0xFFFAF6F7),
                         ),
-                        child: ListView.builder(
-                          controller: _scrollController,
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                          itemCount: _messages.length + (_isPartnerTyping ? 1 : 0),
+                        child: RefreshIndicator(
+                          color: const Color(0xFF6E0D2A),
+                          backgroundColor: Colors.white,
+                          onRefresh: _loadMessages,
+                          child: ListView.builder(
+                            controller: _scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                            itemCount: _messages.length + (_isPartnerTyping ? 1 : 0),
                           itemBuilder: (context, index) {
                             // Premium Typing Indicator Bubble at bottom
                             if (_isPartnerTyping && index == _messages.length) {
@@ -2421,7 +2454,8 @@ class _ChatDetailPageState extends State<_ChatDetailPage> with TickerProviderSta
                           },
                         ),
                       ),
-              ),
+                    ),
+            ),
           // Premium Bottom Input Bar with Attached Image Preview
           Container(
             decoration: BoxDecoration(

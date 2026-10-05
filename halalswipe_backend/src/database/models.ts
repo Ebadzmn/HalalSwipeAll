@@ -226,6 +226,8 @@ export interface IMatch extends Document {
   status: MatchStatus;
   compatibilityScore: number;
   currentStage: RoadmapStage;
+  roadmapStartedAt?: Date;
+  currentStageStartedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -249,29 +251,97 @@ const MatchSchema = new Schema<IMatch>(
       ],
       default: 'STAGE_1_INTRO',
     },
+    roadmapStartedAt: { type: Date, default: Date.now },
+    currentStageStartedAt: { type: Date, default: Date.now },
   },
   { timestamps: true },
 );
 MatchSchema.index({ user1Id: 1, user2Id: 1 }, { unique: true });
 
 // ================= ROADMAP PROGRESS MODEL =================
+export interface ITopicDetail {
+  topicKey: string;
+  status: 'PENDING' | 'DISCUSSING' | 'AGREED';
+  user1Agreed: boolean;
+  user2Agreed: boolean;
+  user1AgreedAt?: Date;
+  user2AgreedAt?: Date;
+  notes?: string;
+  lastDiscussedAt?: Date;
+}
+
 export interface IRoadmapProgress extends Document {
   matchId: mongoose.Types.ObjectId;
   stage: RoadmapStage;
+  stageStartedAt: Date;
   isUser1Approved: boolean;
+  user1ApprovedAt?: Date;
   isUser2Approved: boolean;
+  user2ApprovedAt?: Date;
   isWaliApproved: boolean;
+  completedTopics: string[];
+  topicDetails: ITopicDetail[];
+  timeline?: string;
+  isPaused: boolean;
+  pauseReason?: string;
+  userReflections: Array<{
+    userId: mongoose.Types.ObjectId;
+    intentAnswer?: string;
+    timeline?: string;
+    isReadyForFamily?: boolean;
+    istikharaStatus?: string;
+    notes?: string;
+    updatedAt?: Date;
+  }>;
   completedAt?: Date;
   notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 const RoadmapProgressSchema = new Schema<IRoadmapProgress>(
   {
     matchId: { type: Schema.Types.ObjectId, ref: 'Match', required: true },
     stage: { type: String, required: true },
+    stageStartedAt: { type: Date, default: Date.now },
     isUser1Approved: { type: Boolean, default: false },
+    user1ApprovedAt: { type: Date },
     isUser2Approved: { type: Boolean, default: false },
+    user2ApprovedAt: { type: Date },
     isWaliApproved: { type: Boolean, default: false },
+    completedTopics: { type: [String], default: [] },
+    topicDetails: {
+      type: [
+        {
+          topicKey: { type: String, required: true },
+          status: { type: String, enum: ['PENDING', 'DISCUSSING', 'AGREED'], default: 'PENDING' },
+          user1Agreed: { type: Boolean, default: false },
+          user2Agreed: { type: Boolean, default: false },
+          user1AgreedAt: { type: Date },
+          user2AgreedAt: { type: Date },
+          notes: { type: String },
+          lastDiscussedAt: { type: Date },
+        },
+      ],
+      default: [],
+    },
+    timeline: { type: String },
+    isPaused: { type: Boolean, default: false },
+    pauseReason: { type: String },
+    userReflections: {
+      type: [
+        {
+          userId: { type: Schema.Types.ObjectId, ref: 'User' },
+          intentAnswer: { type: String },
+          timeline: { type: String },
+          isReadyForFamily: { type: Boolean },
+          istikharaStatus: { type: String },
+          notes: { type: String },
+          updatedAt: { type: Date, default: Date.now },
+        },
+      ],
+      default: [],
+    },
     completedAt: { type: Date },
     notes: { type: String },
   },
@@ -285,8 +355,13 @@ export interface IBarakahMeeting extends Document {
   channelName: string;
   scheduledAt: Date;
   durationMin: number;
+  waliName?: string;
+  waliRelationship?: string;
+  isInvitationAccepted: boolean;
+  agendaNote?: string;
   isCompleted: boolean;
   createdAt: Date;
+  updatedAt: Date;
 }
 
 const BarakahMeetingSchema = new Schema<IBarakahMeeting>(
@@ -295,6 +370,10 @@ const BarakahMeetingSchema = new Schema<IBarakahMeeting>(
     channelName: { type: String, required: true },
     scheduledAt: { type: Date, required: true },
     durationMin: { type: Number, default: 30 },
+    waliName: { type: String },
+    waliRelationship: { type: String },
+    isInvitationAccepted: { type: Boolean, default: false },
+    agendaNote: { type: String, default: 'Initial respectful family introduction and values conversation.' },
     isCompleted: { type: Boolean, default: false },
   },
   { timestamps: true },
@@ -326,7 +405,14 @@ const MessageSchema = new Schema<IMessage>(
 // ================= AZURA SESSION MODEL =================
 export interface IAzuraSession extends Document {
   userId: mongoose.Types.ObjectId;
-  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  targetProfileId?: mongoose.Types.ObjectId;
+  category?: string;
+  messages: Array<{
+    role: 'system' | 'user' | 'assistant';
+    content: string;
+    actionSuggestions?: string[];
+    createdAt?: Date;
+  }>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -334,11 +420,15 @@ export interface IAzuraSession extends Document {
 const AzuraSessionSchema = new Schema<IAzuraSession>(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    targetProfileId: { type: Schema.Types.ObjectId, ref: 'Profile' },
+    category: { type: String, default: 'general' },
     messages: {
       type: [
         {
           role: { type: String, enum: ['system', 'user', 'assistant'], required: true },
           content: { type: String, required: true },
+          actionSuggestions: { type: [String], default: [] },
+          createdAt: { type: Date, default: Date.now },
         },
       ],
       default: [],

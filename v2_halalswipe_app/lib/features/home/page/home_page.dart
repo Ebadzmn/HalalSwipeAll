@@ -89,11 +89,17 @@ class _HomePageState extends State<HomePage> {
               return const UmmahPage(showAppBar: false);
             }
 
-            return SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+            return RefreshIndicator(
+              color: const Color(0xFF6E0D2A),
+              backgroundColor: Colors.white,
+              onRefresh: () async {
+                await _controller.loadFeed();
+              },
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                   const SizedBox(height: 8),
 
                   // 1. Top Bar: Location (Left) & Notification Bell (Right)
@@ -540,9 +546,10 @@ class _HomePageState extends State<HomePage> {
                   const SizedBox(height: 28),
                 ],
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
+      ),
       ),
     );
   }

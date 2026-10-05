@@ -248,6 +248,46 @@ class PrivateUserReflection {
   }
 }
 
+/// Topic Agreement Detail for Stage 4
+class TopicAgreementDetail {
+  final Stage4Topic topic;
+  final String status; // 'PENDING', 'DISCUSSING', 'AGREED'
+  final bool isMyAgreed;
+  final bool isPartnerAgreed;
+  final String? notes;
+  final DateTime? lastDiscussedAt;
+
+  const TopicAgreementDetail({
+    required this.topic,
+    this.status = 'PENDING',
+    this.isMyAgreed = false,
+    this.isPartnerAgreed = false,
+    this.notes,
+    this.lastDiscussedAt,
+  });
+
+  bool get isMutuallyAgreed => isMyAgreed && isPartnerAgreed;
+}
+
+/// Stage History Milestone
+class StageHistoryMilestone {
+  final RoadmapStage stage;
+  final String title;
+  final DateTime startedAt;
+  final DateTime? completedAt;
+  final int daysSpent;
+  final bool isCompleted;
+
+  const StageHistoryMilestone({
+    required this.stage,
+    required this.title,
+    required this.startedAt,
+    this.completedAt,
+    this.daysSpent = 1,
+    this.isCompleted = false,
+  });
+}
+
 /// The central Serious Connection model
 class SeriousConnection {
   final String connectionId;
@@ -257,6 +297,7 @@ class SeriousConnection {
   final SeriousConnectionStatus status;
   final RoadmapStage currentStage;
   final Set<Stage4Topic> completedTopics;
+  final Map<Stage4Topic, TopicAgreementDetail> topicDetails;
   final bool hasRecheckedCompatibility;
   final WaliInvitationDetails? waliDetails;
   final BarakahRoomMeeting? barakahMeeting;
@@ -264,6 +305,14 @@ class SeriousConnection {
   final DateTime updatedAt;
   final DateTime? pausedAt;
   final String? pauseNote;
+
+  // Real-world Multi-Day & Dual-Consent Progress Tracking
+  final int daysInCurrentStage;
+  final int totalJourneyDays;
+  final bool isMyStageApproved;
+  final bool isPartnerStageApproved;
+  final String partnerApprovalStatus; // 'NEITHER_APPROVED', 'WAITING_FOR_PARTNER', 'PARTNER_APPROVED', 'MUTUALLY_CONFIRMED'
+  final List<StageHistoryMilestone> stageHistory;
 
   // Real-world checklist progress for Stage 7
   final Set<String> completedNikahTasks;
@@ -276,6 +325,7 @@ class SeriousConnection {
     this.status = SeriousConnectionStatus.active,
     this.currentStage = RoadmapStage.match,
     this.completedTopics = const {},
+    this.topicDetails = const {},
     this.hasRecheckedCompatibility = false,
     this.waliDetails,
     this.barakahMeeting,
@@ -283,6 +333,12 @@ class SeriousConnection {
     required this.updatedAt,
     this.pausedAt,
     this.pauseNote,
+    this.daysInCurrentStage = 1,
+    this.totalJourneyDays = 1,
+    this.isMyStageApproved = false,
+    this.isPartnerStageApproved = false,
+    this.partnerApprovalStatus = 'NEITHER_APPROVED',
+    this.stageHistory = const [],
     this.completedNikahTasks = const {},
   });
 
@@ -317,6 +373,12 @@ class SeriousConnection {
       case RoadmapStage.understand:
         return 'Review Values Alignment';
       case RoadmapStage.confirmIntent:
+        if (isMyStageApproved && !isPartnerStageApproved) {
+          return 'Waiting for $partnerName';
+        }
+        if (!isMyStageApproved && isPartnerStageApproved) {
+          return '$partnerName Ready • Confirm Intent';
+        }
         return 'Confirm Marriage Intent';
       case RoadmapStage.talkSeriously:
         if (!areAll8TopicsCompleted) {
@@ -353,6 +415,7 @@ class SeriousConnection {
     SeriousConnectionStatus? status,
     RoadmapStage? currentStage,
     Set<Stage4Topic>? completedTopics,
+    Map<Stage4Topic, TopicAgreementDetail>? topicDetails,
     bool? hasRecheckedCompatibility,
     WaliInvitationDetails? waliDetails,
     BarakahRoomMeeting? barakahMeeting,
@@ -360,6 +423,12 @@ class SeriousConnection {
     DateTime? updatedAt,
     DateTime? pausedAt,
     String? pauseNote,
+    int? daysInCurrentStage,
+    int? totalJourneyDays,
+    bool? isMyStageApproved,
+    bool? isPartnerStageApproved,
+    String? partnerApprovalStatus,
+    List<StageHistoryMilestone>? stageHistory,
     Set<String>? completedNikahTasks,
   }) {
     return SeriousConnection(
@@ -370,6 +439,7 @@ class SeriousConnection {
       status: status ?? this.status,
       currentStage: currentStage ?? this.currentStage,
       completedTopics: completedTopics ?? this.completedTopics,
+      topicDetails: topicDetails ?? this.topicDetails,
       hasRecheckedCompatibility:
           hasRecheckedCompatibility ?? this.hasRecheckedCompatibility,
       waliDetails: waliDetails ?? this.waliDetails,
@@ -378,6 +448,12 @@ class SeriousConnection {
       updatedAt: updatedAt ?? this.updatedAt,
       pausedAt: pausedAt ?? this.pausedAt,
       pauseNote: pauseNote ?? this.pauseNote,
+      daysInCurrentStage: daysInCurrentStage ?? this.daysInCurrentStage,
+      totalJourneyDays: totalJourneyDays ?? this.totalJourneyDays,
+      isMyStageApproved: isMyStageApproved ?? this.isMyStageApproved,
+      isPartnerStageApproved: isPartnerStageApproved ?? this.isPartnerStageApproved,
+      partnerApprovalStatus: partnerApprovalStatus ?? this.partnerApprovalStatus,
+      stageHistory: stageHistory ?? this.stageHistory,
       completedNikahTasks: completedNikahTasks ?? this.completedNikahTasks,
     );
   }

@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../../core/constants/api_endpoints.dart';
+import '../../../core/services/service_locator.dart';
 import '../../home/controller/home_controller.dart';
 import '../models/azura_model.dart';
 
 class AzuraController extends ChangeNotifier {
   final List<AzuraMessage> _messages = [];
   bool _isTyping = false;
+  String? _currentSessionId;
   MatchProfile? _selectedProfileForAnalysis;
 
   List<AzuraMessage> get messages => List.unmodifiable(_messages);
   bool get isTyping => _isTyping;
+  String? get currentSessionId => _currentSessionId;
   MatchProfile? get selectedProfileForAnalysis => _selectedProfileForAnalysis;
 
   static const List<AzuraPromptSuggestion> defaultPromptSuggestions = [
@@ -50,7 +54,7 @@ class AzuraController extends ChangeNotifier {
         text: 'Assalamu Alaikum wa Rahmatullah! 🕊️\n\nI am **Azura**, your neutral premarital advisor and halal compatibility companion.\n\nI am here to help you reflect with wisdom, formulate respectful conversation starters, and navigate your Nikah Roadmap with adab.\n\n*Please remember: I offer supportive guidance and objective reflection, but I never make decisions for you or issue religious rulings (fatwas).*',
         role: AzuraRole.azura,
         timestamp: DateTime.now(),
-        actionSuggestions: [
+        actionSuggestions: const [
           'Analyze Match Fit',
           'Respectful Icebreakers',
           'Involving the Wali',
@@ -83,16 +87,47 @@ class AzuraController extends ChangeNotifier {
     _isTyping = true;
     notifyListeners();
 
-    // Generate intelligent contextual response
-    await Future.delayed(const Duration(milliseconds: 750));
+    try {
+      // 1. Try real backend API call
+      final response = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.azuraAsk,
+        body: {
+          'prompt': text.trim(),
+          if (_currentSessionId != null) 'sessionId': _currentSessionId,
+          if (_selectedProfileForAnalysis != null) 'targetProfileId': _selectedProfileForAnalysis!.id,
+        },
+      );
 
-    final reply = _generateResponse(text.trim());
-    _messages.add(reply);
-    _isTyping = false;
-    notifyListeners();
+      if (response.isSuccess && response.data != null) {
+        final data = response.data!;
+        _currentSessionId = data['sessionId'] as String?;
+        final replyText = data['response'] as String? ?? 'Assalamu Alaikum. How can I assist you further?';
+        final suggestions = (data['actionSuggestions'] as List<dynamic>?)?.map((e) => e.toString()).toList();
+
+        final botMsg = AzuraMessage(
+          id: DateTime.now().millisecondsSinceEpoch.toString(),
+          text: replyText,
+          role: AzuraRole.azura,
+          timestamp: DateTime.now(),
+          actionSuggestions: suggestions,
+        );
+        _messages.add(botMsg);
+      } else {
+        // Fallback to local generator
+        final reply = _generateFallbackResponse(text.trim());
+        _messages.add(reply);
+      }
+    } catch (_) {
+      // Fallback in case of network unavailability
+      final reply = _generateFallbackResponse(text.trim());
+      _messages.add(reply);
+    } finally {
+      _isTyping = false;
+      notifyListeners();
+    }
   }
 
-  AzuraMessage _generateResponse(String input) {
+  AzuraMessage _generateFallbackResponse(String input) {
     final lower = input.toLowerCase();
 
     if (lower.contains('analyze') || lower.contains('fit') || lower.contains('compatibility')) {
@@ -125,7 +160,7 @@ class AzuraController extends ChangeNotifier {
               'Tap any profile from the header chip above to analyze specific compatibility!',
           role: AzuraRole.azura,
           timestamp: DateTime.now(),
-          actionSuggestions: [
+          actionSuggestions: const [
             'Premarital financial questions',
             'Family involvement advice',
           ],
@@ -141,7 +176,7 @@ class AzuraController extends ChangeNotifier {
             'These prompts are gentle, purpose-driven, and protect the modesty and seriousness of both sides.',
         role: AzuraRole.azura,
         timestamp: DateTime.now(),
-        actionSuggestions: [
+        actionSuggestions: const [
           'Copy prompt 1',
           'Stage 4 premarital pillars',
         ],
@@ -156,7 +191,7 @@ class AzuraController extends ChangeNotifier {
             'In HalalSwipe, you can also schedule a supervised call inside the **Barakah Room** (Stage 6 of the Roadmap)!',
         role: AzuraRole.azura,
         timestamp: DateTime.now(),
-        actionSuggestions: [
+        actionSuggestions: const [
           'Barakah Room schedule guide',
           'Dealbreakers discussion tips',
         ],
@@ -172,7 +207,7 @@ class AzuraController extends ChangeNotifier {
             'What specific area would you like us to explore further?',
         role: AzuraRole.azura,
         timestamp: DateTime.now(),
-        actionSuggestions: [
+        actionSuggestions: const [
           'Analyze Match Fit',
           'Premarital Topics',
           'Respectful Icebreakers',
@@ -183,7 +218,9 @@ class AzuraController extends ChangeNotifier {
 
   void clearChat() {
     _messages.clear();
+    _currentSessionId = null;
     _initWelcome();
     notifyListeners();
   }
 }
+

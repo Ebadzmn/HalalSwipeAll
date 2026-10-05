@@ -10,6 +10,9 @@ const router = Router();
 router.use(authMiddleware);
 
 router.post('/ask', validate(azuraAskSchema), asyncHandler(AzuraController.ask));
-router.get('/session/:sessionId', asyncHandler(AzuraController.getSession));
+router.get('/sessions', asyncHandler(AzuraController.getSessions));
+router.get('/sessions/:sessionId', asyncHandler(AzuraController.getSession));
+router.delete('/sessions/:sessionId', asyncHandler(AzuraController.clearSession));
 
 export const azuraRoutes = router;
+

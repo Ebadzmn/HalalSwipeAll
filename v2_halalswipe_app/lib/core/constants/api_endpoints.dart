@@ -46,4 +46,19 @@ class ApiEndpoints {
   // Ummah Community & Resources
   static const String ummahPosts = '/ummah/posts';
   static const String ummahResources = '/ummah/resources';
+
+  // Nikah Roadmap Endpoints
+  static String roadmap(String matchId) => '/roadmap/$matchId';
+  static String roadmapApprove(String matchId) => '/roadmap/$matchId/approve';
+  static String roadmapTopicToggle(String matchId) => '/roadmap/$matchId/topic-toggle';
+  static String roadmapReflection(String matchId) => '/roadmap/$matchId/reflection';
+  static String roadmapPause(String matchId) => '/roadmap/$matchId/pause';
+  static const String roadmapBarakahSchedule = '/roadmap/barakah-room/schedule';
+  static String roadmapBarakahToken(String meetingId) => '/roadmap/barakah-room/token/$meetingId';
+
+  // Azura AI Pre-marital Advisor Endpoints
+  static const String azuraAsk = '/azura/ask';
+  static const String azuraSessions = '/azura/sessions';
+  static String azuraSession(String sessionId) => '/azura/sessions/$sessionId';
 }
+
