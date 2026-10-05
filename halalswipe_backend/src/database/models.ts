@@ -1,0 +1,507 @@
+import mongoose, { Document, Schema, Model } from 'mongoose';
+
+export type Role = 'USER' | 'WALI' | 'MODERATOR' | 'ADMIN';
+export type Gender = 'MALE' | 'FEMALE';
+export type PracticingLevel = 'ALWAYS_PRAYING' | 'USUALLY_PRAYING' | 'SOMETIMES_PRAYING' | 'REVERT_LEARNING';
+export type SwipeAction = 'PASS' | 'LIKE' | 'SUPERLIKE';
+export type MatchStatus = 'ACTIVE' | 'UNMATCHED' | 'STAGE_COMPLETED';
+export type RoadmapStage =
+  | 'STAGE_1_INTRO'
+  | 'STAGE_2_VALUES'
+  | 'STAGE_3_LIFESTYLE'
+  | 'STAGE_4_DEEP_TOPICS'
+  | 'STAGE_5_WALI_INVOLVEMENT'
+  | 'STAGE_6_FAMILY_MEETING'
+  | 'STAGE_7_FINAL_COMMITMENT';
+
+// ================= USER MODEL =================
+export interface IUser extends Document {
+  email: string;
+  phoneNumber?: string;
+  passwordHash: string;
+  role: Role;
+  isVerified: boolean;
+  isPhoneVerified: boolean;
+  otpSecret?: string;
+  otpExpiresAt?: Date;
+  refreshToken?: string;
+  deviceTokens: string[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const UserSchema = new Schema<IUser>(
+  {
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    phoneNumber: { type: String, unique: true, sparse: true },
+    passwordHash: { type: String, required: true },
+    role: { type: String, enum: ['USER', 'WALI', 'MODERATOR', 'ADMIN'], default: 'USER' },
+    isVerified: { type: Boolean, default: false },
+    isPhoneVerified: { type: Boolean, default: false },
+    otpSecret: { type: String },
+    otpExpiresAt: { type: Date },
+    refreshToken: { type: String },
+    deviceTokens: { type: [String], default: [] },
+  },
+  { timestamps: true },
+);
+
+export interface IProfile extends Document {
+  userId: mongoose.Types.ObjectId;
+  fullName: string;
+  gender: Gender;
+  dateOfBirth: Date;
+  heightCm?: number;
+  city: string;
+  country: string;
+  location?: string;
+  latitude?: number;
+  longitude?: number;
+  locationGeo?: {
+    type: 'Point';
+    coordinates: [number, number];
+  };
+
+  sect: string;
+  practicingLevel: PracticingLevel | string;
+  prayerFrequency?: string;
+  fastingPractice?: string;
+  modestyPractice?: string;
+  quranHabit?: string;
+  eatsHalalStrictly: boolean;
+  smokesOrDrinks: boolean;
+  smokePreference?: string;
+  dietPreference?: string;
+  hasHijabOrBeard: boolean;
+
+  livingArrangement?: string;
+  languages: string[];
+  interests: string[];
+
+  educationLevel?: string;
+  profession?: string;
+  incomeRange?: string;
+
+  marriageTimeline?: string;
+  ageRangePreference?: { min: number; max: number };
+  heightRangePreference?: { min: number; max: number };
+  relocationWillingness?: string;
+  waliInvolvement?: string;
+
+  maritalStatus: string;
+  hasChildren: boolean;
+  wantsChildren: boolean;
+
+  waliId?: mongoose.Types.ObjectId;
+  waliName?: string;
+  waliPhone?: string;
+  waliEmail?: string;
+  waliRelationship?: string;
+
+  bio?: string;
+  photos: string[];
+  blurredPhotos: boolean;
+  dealbreakers: string[];
+
+  isSelfieVerified: boolean;
+  isWaliSupervisionActive?: boolean;
+  isIncognitoMode?: boolean;
+  showInDiscovery?: boolean;
+  wizardStepCompleted: number;
+  isCompleted: boolean;
+  completedSteps: string[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const ProfileSchema = new Schema<IProfile>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
+    fullName: { type: String, required: true },
+    gender: { type: String, enum: ['MALE', 'FEMALE'], required: true },
+    dateOfBirth: { type: Date, required: true },
+    heightCm: { type: Number },
+    city: { type: String, default: 'Not Set' },
+    country: { type: String, default: 'Not Set' },
+    location: { type: String },
+    latitude: { type: Number },
+    longitude: { type: Number },
+    locationGeo: {
+      type: {
+        type: String,
+        enum: ['Point'],
+        default: 'Point',
+      },
+      coordinates: {
+        type: [Number],
+        default: [0, 0],
+      },
+    },
+
+    sect: { type: String, default: 'Sunni' },
+    practicingLevel: {
+      type: String,
+      default: 'ALWAYS_PRAYING',
+    },
+    prayerFrequency: { type: String },
+    fastingPractice: { type: String },
+    modestyPractice: { type: String },
+    quranHabit: { type: String },
+    eatsHalalStrictly: { type: Boolean, default: true },
+    smokesOrDrinks: { type: Boolean, default: false },
+    smokePreference: { type: String },
+    dietPreference: { type: String },
+    hasHijabOrBeard: { type: Boolean, default: false },
+
+    livingArrangement: { type: String },
+    languages: { type: [String], default: [] },
+    interests: { type: [String], default: [] },
+
+    educationLevel: { type: String },
+    profession: { type: String },
+    incomeRange: { type: String },
+
+    marriageTimeline: { type: String },
+    ageRangePreference: {
+      min: { type: Number, default: 18 },
+      max: { type: Number, default: 40 },
+    },
+    heightRangePreference: {
+      min: { type: Number, default: 140 },
+      max: { type: Number, default: 210 },
+    },
+    relocationWillingness: { type: String, default: 'WITHIN_COUNTRY' },
+    waliInvolvement: { type: String },
+
+    maritalStatus: { type: String, default: 'Single' },
+    hasChildren: { type: Boolean, default: false },
+    wantsChildren: { type: Boolean, default: true },
+
+    waliId: { type: Schema.Types.ObjectId, ref: 'User' },
+    waliName: { type: String },
+    waliPhone: { type: String },
+    waliEmail: { type: String },
+    waliRelationship: { type: String },
+
+    bio: { type: String },
+    photos: { type: [String], default: [] },
+    blurredPhotos: { type: Boolean, default: false },
+    dealbreakers: { type: [String], default: [] },
+
+    isSelfieVerified: { type: Boolean, default: false },
+    isWaliSupervisionActive: { type: Boolean, default: true },
+    isIncognitoMode: { type: Boolean, default: false },
+    showInDiscovery: { type: Boolean, default: true },
+    wizardStepCompleted: { type: Number, default: 0 },
+    completedSteps: { type: [String], default: [] },
+    isCompleted: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+ProfileSchema.index({ locationGeo: '2dsphere' });
+ProfileSchema.index({ gender: 1, showInDiscovery: 1, isIncognitoMode: 1 });
+
+// ================= SWIPE MODEL =================
+export interface ISwipe extends Document {
+  swiperId: mongoose.Types.ObjectId;
+  swipedId: mongoose.Types.ObjectId;
+  action: SwipeAction;
+  createdAt: Date;
+}
+
+const SwipeSchema = new Schema<ISwipe>(
+  {
+    swiperId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    swipedId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    action: { type: String, enum: ['PASS', 'LIKE', 'SUPERLIKE'], required: true },
+  },
+  { timestamps: true },
+);
+SwipeSchema.index({ swiperId: 1, swipedId: 1 }, { unique: true });
+
+// ================= MATCH MODEL =================
+export interface IMatch extends Document {
+  user1Id: mongoose.Types.ObjectId;
+  user2Id: mongoose.Types.ObjectId;
+  status: MatchStatus;
+  compatibilityScore: number;
+  currentStage: RoadmapStage;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const MatchSchema = new Schema<IMatch>(
+  {
+    user1Id: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    user2Id: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    status: { type: String, enum: ['ACTIVE', 'UNMATCHED', 'STAGE_COMPLETED'], default: 'ACTIVE' },
+    compatibilityScore: { type: Number, default: 0.0 },
+    currentStage: {
+      type: String,
+      enum: [
+        'STAGE_1_INTRO',
+        'STAGE_2_VALUES',
+        'STAGE_3_LIFESTYLE',
+        'STAGE_4_DEEP_TOPICS',
+        'STAGE_5_WALI_INVOLVEMENT',
+        'STAGE_6_FAMILY_MEETING',
+        'STAGE_7_FINAL_COMMITMENT',
+      ],
+      default: 'STAGE_1_INTRO',
+    },
+  },
+  { timestamps: true },
+);
+MatchSchema.index({ user1Id: 1, user2Id: 1 }, { unique: true });
+
+// ================= ROADMAP PROGRESS MODEL =================
+export interface IRoadmapProgress extends Document {
+  matchId: mongoose.Types.ObjectId;
+  stage: RoadmapStage;
+  isUser1Approved: boolean;
+  isUser2Approved: boolean;
+  isWaliApproved: boolean;
+  completedAt?: Date;
+  notes?: string;
+}
+
+const RoadmapProgressSchema = new Schema<IRoadmapProgress>(
+  {
+    matchId: { type: Schema.Types.ObjectId, ref: 'Match', required: true },
+    stage: { type: String, required: true },
+    isUser1Approved: { type: Boolean, default: false },
+    isUser2Approved: { type: Boolean, default: false },
+    isWaliApproved: { type: Boolean, default: false },
+    completedAt: { type: Date },
+    notes: { type: String },
+  },
+  { timestamps: true },
+);
+RoadmapProgressSchema.index({ matchId: 1, stage: 1 }, { unique: true });
+
+// ================= BARAKAH MEETING MODEL =================
+export interface IBarakahMeeting extends Document {
+  matchId: mongoose.Types.ObjectId;
+  channelName: string;
+  scheduledAt: Date;
+  durationMin: number;
+  isCompleted: boolean;
+  createdAt: Date;
+}
+
+const BarakahMeetingSchema = new Schema<IBarakahMeeting>(
+  {
+    matchId: { type: Schema.Types.ObjectId, ref: 'Match', required: true },
+    channelName: { type: String, required: true },
+    scheduledAt: { type: Date, required: true },
+    durationMin: { type: Number, default: 30 },
+    isCompleted: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+
+// ================= MESSAGE MODEL =================
+export interface IMessage extends Document {
+  matchId: mongoose.Types.ObjectId;
+  senderId: mongoose.Types.ObjectId;
+  receiverId: mongoose.Types.ObjectId;
+  content: string;
+  mediaUrl?: string;
+  isRead: boolean;
+  createdAt: Date;
+}
+
+const MessageSchema = new Schema<IMessage>(
+  {
+    matchId: { type: Schema.Types.ObjectId, ref: 'Match', required: true },
+    senderId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    receiverId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    content: { type: String, default: '' },
+    mediaUrl: { type: String },
+    isRead: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+
+// ================= AZURA SESSION MODEL =================
+export interface IAzuraSession extends Document {
+  userId: mongoose.Types.ObjectId;
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const AzuraSessionSchema = new Schema<IAzuraSession>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    messages: {
+      type: [
+        {
+          role: { type: String, enum: ['system', 'user', 'assistant'], required: true },
+          content: { type: String, required: true },
+        },
+      ],
+      default: [],
+    },
+  },
+  { timestamps: true },
+);
+
+// ================= UMMAH FORUM MODELS =================
+export interface IUmmahPost extends Document {
+  userId: mongoose.Types.ObjectId;
+  title: string;
+  content: string;
+  category: string;
+  isAnonymous: boolean;
+  likesCount: number;
+  commentsCount: number;
+  status: 'ACTIVE' | 'LOCKED' | 'FLAGGED' | 'DELETED';
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const UmmahPostSchema = new Schema<IUmmahPost>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    title: { type: String, required: true, trim: true },
+    content: { type: String, required: true },
+    category: { type: String, default: 'Halal Marriage' },
+    isAnonymous: { type: Boolean, default: false },
+    likesCount: { type: Number, default: 0 },
+    commentsCount: { type: Number, default: 0 },
+    status: { type: String, enum: ['ACTIVE', 'LOCKED', 'FLAGGED', 'DELETED'], default: 'ACTIVE' },
+  },
+  { timestamps: true },
+);
+UmmahPostSchema.index({ category: 1, createdAt: -1 });
+UmmahPostSchema.index({ status: 1, createdAt: -1 });
+
+export interface IUmmahComment extends Document {
+  postId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  content: string;
+  isAnonymous: boolean;
+  status: 'ACTIVE' | 'FLAGGED' | 'DELETED';
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const UmmahCommentSchema = new Schema<IUmmahComment>(
+  {
+    postId: { type: Schema.Types.ObjectId, ref: 'UmmahPost', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    content: { type: String, required: true },
+    isAnonymous: { type: Boolean, default: false },
+    status: { type: String, enum: ['ACTIVE', 'FLAGGED', 'DELETED'], default: 'ACTIVE' },
+  },
+  { timestamps: true },
+);
+
+export interface IUmmahLike extends Document {
+  postId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  createdAt: Date;
+}
+
+const UmmahLikeSchema = new Schema<IUmmahLike>(
+  {
+    postId: { type: Schema.Types.ObjectId, ref: 'UmmahPost', required: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  },
+  { timestamps: true },
+);
+UmmahLikeSchema.index({ postId: 1, userId: 1 }, { unique: true });
+
+export interface IUmmahResource extends Document {
+  title: string;
+  slug: string;
+  category: string;
+  readTime: string;
+  iconName: string;
+  thumbnailUrl?: string;
+  content: string;
+  author: string;
+  isPublished: boolean;
+  orderIndex: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const UmmahResourceSchema = new Schema<IUmmahResource>(
+  {
+    title: { type: String, required: true },
+    slug: { type: String, required: true, unique: true },
+    category: { type: String, required: true },
+    readTime: { type: String, default: '5 min read' },
+    iconName: { type: String, default: 'menu_book_rounded' },
+    thumbnailUrl: { type: String },
+    content: { type: String, required: true },
+    author: { type: String, default: 'HalalSwipe Editorial' },
+    isPublished: { type: Boolean, default: true },
+    orderIndex: { type: Number, default: 0 },
+  },
+  { timestamps: true },
+);
+UmmahResourceSchema.index({ isPublished: 1, orderIndex: 1 });
+
+// ================= SAFETY & MODERATION MODELS =================
+export interface ISafetyReport extends Document {
+  reporterId: mongoose.Types.ObjectId;
+  reportedId: mongoose.Types.ObjectId;
+  reason: string;
+  description?: string;
+  status: string;
+  createdAt: Date;
+}
+
+const SafetyReportSchema = new Schema<ISafetyReport>(
+  {
+    reporterId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    reportedId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    reason: { type: String, required: true },
+    description: { type: String },
+    status: { type: String, default: 'PENDING' },
+  },
+  { timestamps: true },
+);
+
+export interface IUserBlock extends Document {
+  blockerId: mongoose.Types.ObjectId;
+  blockedId: mongoose.Types.ObjectId;
+  createdAt: Date;
+}
+
+const UserBlockSchema = new Schema<IUserBlock>(
+  {
+    blockerId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    blockedId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  },
+  { timestamps: true },
+);
+UserBlockSchema.index({ blockerId: 1, blockedId: 1 }, { unique: true });
+
+// Export Mongoose Models
+export const User: Model<IUser> = mongoose.models.User || mongoose.model<IUser>('User', UserSchema);
+export const Profile: Model<IProfile> = mongoose.models.Profile || mongoose.model<IProfile>('Profile', ProfileSchema);
+export const Swipe: Model<ISwipe> = mongoose.models.Swipe || mongoose.model<ISwipe>('Swipe', SwipeSchema);
+export const Match: Model<IMatch> = mongoose.models.Match || mongoose.model<IMatch>('Match', MatchSchema);
+export const RoadmapProgress: Model<IRoadmapProgress> =
+  mongoose.models.RoadmapProgress || mongoose.model<IRoadmapProgress>('RoadmapProgress', RoadmapProgressSchema);
+export const BarakahMeeting: Model<IBarakahMeeting> =
+  mongoose.models.BarakahMeeting || mongoose.model<IBarakahMeeting>('BarakahMeeting', BarakahMeetingSchema);
+export const Message: Model<IMessage> = mongoose.models.Message || mongoose.model<IMessage>('Message', MessageSchema);
+export const AzuraSession: Model<IAzuraSession> =
+  mongoose.models.AzuraSession || mongoose.model<IAzuraSession>('AzuraSession', AzuraSessionSchema);
+export const UmmahPost: Model<IUmmahPost> =
+  mongoose.models.UmmahPost || mongoose.model<IUmmahPost>('UmmahPost', UmmahPostSchema);
+export const UmmahComment: Model<IUmmahComment> =
+  mongoose.models.UmmahComment || mongoose.model<IUmmahComment>('UmmahComment', UmmahCommentSchema);
+export const UmmahLike: Model<IUmmahLike> =
+  mongoose.models.UmmahLike || mongoose.model<IUmmahLike>('UmmahLike', UmmahLikeSchema);
+export const UmmahResource: Model<IUmmahResource> =
+  mongoose.models.UmmahResource || mongoose.model<IUmmahResource>('UmmahResource', UmmahResourceSchema);
+export const SafetyReport: Model<ISafetyReport> =
+  mongoose.models.SafetyReport || mongoose.model<ISafetyReport>('SafetyReport', SafetyReportSchema);
+export const UserBlock: Model<IUserBlock> =
+  mongoose.models.UserBlock || mongoose.model<IUserBlock>('UserBlock', UserBlockSchema);

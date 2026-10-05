@@ -1,0 +1,49 @@
+class ApiEndpoints {
+  ApiEndpoints._();
+
+  // Base API Configuration
+  static const String baseUrl =
+      'http://10.10.7.39:5000/api/v1'; // For Android Emulator, change to localhost/IP or Prod URL
+
+  // Timeout configurations
+  static const Duration connectTimeout = Duration(seconds: 20);
+  static const Duration receiveTimeout = Duration(seconds: 20);
+  static const Duration sendTimeout = Duration(seconds: 20);
+
+  // Authentication
+  static const String register = '/auth/register';
+  static const String login = '/auth/login';
+  static const String refreshToken = '/auth/refresh-token';
+  static const String logout = '/auth/logout';
+
+  // Profile Onboarding & Setup
+  static const String profile = '/profile';
+  static const String basicInfo = '/profile/basic-info';
+  static const String lifestyle = '/profile/lifestyle';
+  static const String deen = '/profile/deen';
+  static const String intentions = '/profile/intentions';
+  static const String dealbreakers = '/profile/dealbreakers';
+  static const String verifyProfile = '/profile/verify';
+  static const String privacy = '/profile/privacy';
+  static const String completeSetup = '/profile/complete-setup';
+
+  // Matching & Discovery
+  static const String feed = '/matching/feed';
+  static const String swipe = '/matching/swipe';
+  static const String matches = '/matching/matches';
+  static const String likesReceived = '/matching/likes-received';
+  static const String unmatch = '/matching/unmatch';
+
+  // Chat
+  static const String chat = '/chat';
+
+  // Calls & RTC
+  static const String callsToken = '/calls/token';
+
+  // Media
+  static const String uploadMedia = '/media/upload';
+
+  // Ummah Community & Resources
+  static const String ummahPosts = '/ummah/posts';
+  static const String ummahResources = '/ummah/resources';
+}
