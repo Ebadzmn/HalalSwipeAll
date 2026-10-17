@@ -57,6 +57,7 @@ export class MatchingService {
       gender: oppositeGender,
       showInDiscovery: { $ne: false },
       isIncognitoMode: { $ne: true },
+      verificationStatus: 'APPROVED',
     };
 
     // City Filter (Flexible Substring / Case-Insensitive)

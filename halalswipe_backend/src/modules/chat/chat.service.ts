@@ -1,18 +1,70 @@
 import { Match, Message } from '../../database/models';
 import { NotFoundError } from '../../common/errors/not-found.error';
 import { getIO } from '../../sockets/socket.server';
+import mongoose from 'mongoose';
 
 export class ChatService {
-  async getMessages(userId: string, matchId: string, page = 1, limit = 50) {
-    const match = await Match.findById(matchId);
+  /**
+   * Helper to find or resolve a Match document whether given a Match ObjectId or partner userId
+   */
+  private async resolveMatch(userId: string, matchIdOrPartnerId: string) {
+    // 1. Try finding by direct Match _id if it's a valid 24-char hex ObjectId
+    if (mongoose.Types.ObjectId.isValid(matchIdOrPartnerId)) {
+      const match = await Match.findById(matchIdOrPartnerId);
+      if (match && (match.user1Id.toString() === userId || match.user2Id.toString() === userId)) {
+        return match;
+      }
+    }
 
-    if (!match || (match.user1Id.toString() !== userId && match.user2Id.toString() !== userId)) {
+    // 2. If matchId is in format "match_<partnerId>_..." or is a userId, extract partnerId
+    let partnerId = matchIdOrPartnerId;
+    if (matchIdOrPartnerId.startsWith('match_')) {
+      const parts = matchIdOrPartnerId.split('_');
+      if (parts.length >= 2 && mongoose.Types.ObjectId.isValid(parts[1])) {
+        partnerId = parts[1];
+      }
+    }
+
+    if (mongoose.Types.ObjectId.isValid(partnerId)) {
+      const existingMatch = await Match.findOne({
+        $or: [
+          { user1Id: userId, user2Id: partnerId },
+          { user1Id: partnerId, user2Id: userId },
+        ],
+      });
+      if (existingMatch) {
+        return existingMatch;
+      }
+
+      // If no formal match exists yet (e.g. initial intro message from profile view), auto-create one
+      const u1 = userId < partnerId ? userId : partnerId;
+      const u2 = userId < partnerId ? partnerId : userId;
+      const newMatch = await Match.create({
+        user1Id: u1,
+        user2Id: u2,
+        status: 'ACTIVE',
+        compatibilityScore: 80,
+        currentStage: 'STAGE_1_INTRO',
+      });
+      return newMatch;
+    }
+
+    return null;
+  }
+
+  async getMessages(userId: string, matchId: string, page = 1, limit = 50) {
+    const match = await this.resolveMatch(userId, matchId);
+
+    if (!match) {
       throw new NotFoundError('Match chat not found');
     }
 
+    const resolvedMatchId = match._id.toString();
     const skip = (page - 1) * limit;
 
-    const messages = await Message.find({ matchId })
+    const messages = await Message.find({
+      $or: [{ matchId: resolvedMatchId }, { matchId }],
+    })
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -22,12 +74,13 @@ export class ChatService {
   }
 
   async sendMessage(senderId: string, matchId: string, content: string, mediaUrl?: string) {
-    const match = await Match.findById(matchId);
+    const match = await this.resolveMatch(senderId, matchId);
 
-    if (!match || (match.user1Id.toString() !== senderId && match.user2Id.toString() !== senderId)) {
+    if (!match) {
       throw new NotFoundError('Match not found');
     }
 
+    const resolvedMatchId = match._id.toString();
     const receiverId = match.user1Id.toString() === senderId ? match.user2Id : match.user1Id;
 
     const effectiveContent = (content && content.trim().length > 0) 
@@ -35,7 +88,7 @@ export class ChatService {
       : (mediaUrl ? '📷 Photo' : '');
 
     const message = await Message.create({
-      matchId,
+      matchId: resolvedMatchId,
       senderId,
       receiverId,
       content: effectiveContent,

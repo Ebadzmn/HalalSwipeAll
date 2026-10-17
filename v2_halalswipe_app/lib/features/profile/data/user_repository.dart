@@ -114,6 +114,37 @@ class UserRepository {
     );
   }
 
+  // 9b. Upload Media Base64
+  Future<ApiResponse<Map<String, dynamic>>> uploadMedia({
+    required String base64Data,
+    String extension = 'jpg',
+  }) async {
+    return await _networkCaller.postRequest<Map<String, dynamic>>(
+      endpoint: ApiEndpoints.uploadMedia,
+      body: {
+        'base64Data': base64Data,
+        'extension': extension,
+      },
+    );
+  }
+
+  // 9c. POST: Submit NID & Live Selfie for Verification
+  Future<ApiResponse<Map<String, dynamic>>> submitVerification(
+    Map<String, dynamic> data,
+  ) async {
+    return await _networkCaller.postRequest<Map<String, dynamic>>(
+      endpoint: ApiEndpoints.submitVerification,
+      body: data,
+    );
+  }
+
+  // 9d. GET: Check Verification Status
+  Future<ApiResponse<Map<String, dynamic>>> getVerificationStatus() async {
+    return await _networkCaller.getRequest<Map<String, dynamic>>(
+      endpoint: ApiEndpoints.verificationStatus,
+    );
+  }
+
   // 10. PATCH: Privacy & Halal Supervision Settings
   Future<ApiResponse<Map<String, dynamic>>> updatePrivacy(
     Map<String, dynamic> privacyData,

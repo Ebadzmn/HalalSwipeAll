@@ -3,12 +3,13 @@ import { JwtUtil } from '../common/utils/jwt.util';
 import { UnauthorizedError } from '../common/errors/unauthorized.error';
 import { AuthenticatedRequest } from '../common/interfaces/authenticated-request.interface';
 import { ErrorCodes } from '../common/constants/error-codes';
+import { User } from '../database/models';
 
-export const authMiddleware = (
+export const authMiddleware = async (
   req: AuthenticatedRequest,
   res: Response,
   next: NextFunction,
-): void => {
+): Promise<void> => {
   const authHeader = req.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -19,12 +20,19 @@ export const authMiddleware = (
 
   try {
     const payload = JwtUtil.verifyAccessToken(token);
+    const user = await User.findById(payload.id).select('_id role email');
+    if (!user) {
+      return next(new UnauthorizedError('User account not found or has been deleted', ErrorCodes.UNAUTHORIZED_ACCESS));
+    }
     req.user = payload;
     next();
   } catch (error: any) {
-    if (error.name === 'TokenExpiredError') {
-      throw new UnauthorizedError('Session expired. Please log in again', ErrorCodes.TOKEN_EXPIRED);
+    if (error instanceof UnauthorizedError) {
+      return next(error);
     }
-    throw new UnauthorizedError('Invalid access token', ErrorCodes.INVALID_TOKEN);
+    if (error.name === 'TokenExpiredError') {
+      return next(new UnauthorizedError('Session expired. Please log in again', ErrorCodes.TOKEN_EXPIRED));
+    }
+    return next(new UnauthorizedError('Invalid access token', ErrorCodes.INVALID_TOKEN));
   }
 };

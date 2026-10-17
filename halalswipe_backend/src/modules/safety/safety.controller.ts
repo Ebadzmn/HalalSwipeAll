@@ -8,9 +8,17 @@ const safetyService = new SafetyService();
 
 export class SafetyController {
   static reportUser = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
-    const { reportedId, reason, description } = req.body;
-    const report = await safetyService.reportUser(req.user!.id, reportedId, reason, description);
-    ResponseBuilder.success(res, report, 'User reported successfully for moderation', HttpStatus.CREATED);
+    const { reportedId, reason, description, targetType, targetPostId, targetCommentId } = req.body;
+    const report = await safetyService.reportUser(
+      req.user!.id,
+      reportedId,
+      reason,
+      description,
+      targetType,
+      targetPostId,
+      targetCommentId,
+    );
+    ResponseBuilder.success(res, report, 'Report submitted successfully for moderation', HttpStatus.CREATED);
   };
 
   static blockUser = async (req: AuthenticatedRequest, res: Response): Promise<void> => {

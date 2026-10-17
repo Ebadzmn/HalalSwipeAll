@@ -15,5 +15,6 @@ class AppRoutes {
   static const String roadmap = '/roadmap';
   static const String profile = '/profile';
   static const String azura = '/azura';
+  static const String underReview = '/under-review';
 }
 

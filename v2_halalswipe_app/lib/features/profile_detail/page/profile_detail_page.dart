@@ -6,7 +6,10 @@ import '../../../core/utils/safe_image.dart';
 import '../../../routes/app_routes.dart';
 import '../../home/controller/home_controller.dart';
 import '../../home/widgets/its_a_match_dialog.dart';
+import '../../messages/data/chat_repository.dart';
 import '../../messages/data/matching_repository.dart';
+import '../../messages/page/audio_call_page.dart';
+import '../../messages/page/messages_page.dart';
 
 class ProfileDetailPage extends StatefulWidget {
   final MatchProfile profile;
@@ -28,6 +31,46 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   int _currentPhotoIndex = 0;
   bool _isActionLoading = false;
   final MatchingRepository _matchingRepo = MatchingRepository(ServiceLocator.networkCaller);
+
+  ConversationItem _getConversationItem() {
+    final partnerId = widget.profile.userId.isNotEmpty
+        ? widget.profile.userId
+        : widget.profile.id;
+    final fallbackMatchId = widget.matchId != null && widget.matchId!.isNotEmpty
+        ? widget.matchId!
+        : 'match_${partnerId}_${DateTime.now().millisecondsSinceEpoch}';
+
+    return ConversationItem(
+      id: fallbackMatchId,
+      partnerUserId: partnerId,
+      name: widget.profile.name,
+      avatarUrl: widget.profile.imageUrl.isNotEmpty
+          ? widget.profile.imageUrl
+          : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
+      lastMessage: 'Tap to chat with ${widget.profile.name}',
+      time: 'Just now',
+      isOnline: true,
+      stageTag: 'Nikah Roadmap',
+    );
+  }
+
+  void _openChatWithProfile() {
+    final item = _getConversationItem();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ChatDetailPage(item: item),
+      ),
+    );
+  }
+
+  void _startAudioCallWithProfile() {
+    final item = _getConversationItem();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AudioCallPage(item: item),
+      ),
+    );
+  }
 
   Future<void> _handleSwipeAction(String action) async {
     if (_isActionLoading) return;
@@ -66,7 +109,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
             onSendMessage: () {
               if (mounted) {
                 Navigator.of(context).pop();
-                Navigator.of(context).pushNamed(AppRoutes.messages);
+                _openChatWithProfile();
               }
             },
           );
@@ -741,8 +784,8 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                             onTap: () => Navigator.of(context).pop(),
                             customBorder: const CircleBorder(),
                             child: Container(
-                              width: 54,
-                              height: 54,
+                              width: 50,
+                              height: 50,
                               decoration: BoxDecoration(
                                 color: Colors.white,
                                 shape: BoxShape.circle,
@@ -753,7 +796,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                                 boxShadow: [
                                   BoxShadow(
                                     color: Colors.black.withValues(alpha: 0.06),
-                                    blurRadius: 14,
+                                    blurRadius: 12,
                                     offset: const Offset(0, 4),
                                   ),
                                 ],
@@ -761,21 +804,50 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                               child: const Icon(
                                 Icons.arrow_back_rounded,
                                 color: Color(0xFF64748B),
-                                size: 24,
+                                size: 22,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 14),
+                          const SizedBox(width: 12),
 
-                          // 2. Full Active Send Message Button (Matched User)
+                          // 2. Audio Call Button
+                          InkWell(
+                            onTap: _startAudioCallWithProfile,
+                            customBorder: const CircleBorder(),
+                            child: Container(
+                              width: 50,
+                              height: 50,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFDE8EF),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: const Color(0xFFF7CAD7),
+                                  width: 1.5,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFF8C1436).withValues(alpha: 0.15),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.call_rounded,
+                                color: Color(0xFF8C1436),
+                                size: 22,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+
+                          // 3. Direct Message Button
                           Expanded(
                             child: InkWell(
-                              onTap: () {
-                                Navigator.of(context).pushNamed(AppRoutes.messages);
-                              },
+                              onTap: _openChatWithProfile,
                               borderRadius: BorderRadius.circular(28),
                               child: Container(
-                                height: 54,
+                                height: 50,
                                 decoration: BoxDecoration(
                                   gradient: const LinearGradient(
                                     colors: [Color(0xFF8C1436), Color(0xFF5E0B25)],
@@ -797,13 +869,13 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                                     const Icon(
                                       Icons.chat_bubble_rounded,
                                       color: Colors.white,
-                                      size: 20,
+                                      size: 19,
                                     ),
-                                    const SizedBox(width: 10),
+                                    const SizedBox(width: 8),
                                     Text(
-                                      'Send Message',
+                                      'Direct Message',
                                       style: GoogleFonts.inter(
-                                        fontSize: 15.5,
+                                        fontSize: 15,
                                         fontWeight: FontWeight.w700,
                                         color: Colors.white,
                                         letterSpacing: 0.2,
@@ -849,45 +921,24 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                             ),
                           ),
 
-                          // 2. Disabled Message Button with Halal Notice Feedback
+                          // 2. Halal Introduction Message Sheet
                           InkWell(
-                            onTap: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Row(
-                                    children: [
-                                      const Icon(Icons.lock_rounded, color: Colors.white, size: 18),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          'Mutual match required before sending messages.',
-                                          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w500),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  backgroundColor: const Color(0xFF1E293B),
-                                  behavior: SnackBarBehavior.floating,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                  duration: const Duration(seconds: 2),
-                                ),
-                              );
-                            },
+                            onTap: () => _openMessageSheet(context),
                             customBorder: const CircleBorder(),
                             child: Container(
                               width: 50,
                               height: 50,
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF1F5F9),
+                                color: const Color(0xFFFDE8EF),
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: const Color(0xFFCBD5E1),
+                                  color: const Color(0xFFF7CAD7),
                                   width: 1.2,
                                 ),
                               ),
                               child: const Icon(
                                 Icons.chat_bubble_outline_rounded,
-                                color: Color(0xFF94A3B8),
+                                color: Color(0xFF8C1436),
                                 size: 22,
                               ),
                             ),
@@ -1336,10 +1387,10 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (context) {
+      builder: (sheetCtx) {
         return Padding(
           padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom,
+            bottom: MediaQuery.of(sheetCtx).viewInsets.bottom,
             left: 24,
             right: 24,
             top: 24,
@@ -1379,12 +1430,52 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
+                  onPressed: () async {
+                    final text = textController.text.trim();
+                    if (text.isEmpty) return;
+
+                    Navigator.of(sheetCtx).pop();
+
+                    // Send message via ChatRepository and open chat
+                    final item = _getConversationItem();
+                    String resolvedMatchId = item.id;
+                    try {
+                      final chatRepo = ChatRepository(ServiceLocator.networkCaller);
+                      final res = await chatRepo.sendMessage(
+                        matchId: item.id,
+                        content: text,
+                      );
+                      if (res.isSuccess && res.data != null) {
+                        final data = res.data!['data'] ?? res.data!;
+                        final mId = data['matchId']?.toString();
+                        if (mId != null && mId.isNotEmpty) {
+                          resolvedMatchId = mId;
+                        }
+                      }
+                    } catch (_) {}
+
+                    if (!mounted) return;
+
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text('Message sent to ${widget.profile.name}!'),
+                        backgroundColor: const Color(0xFF10B981),
                         behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                    final updatedItem = ConversationItem(
+                      id: resolvedMatchId,
+                      partnerUserId: item.partnerUserId,
+                      name: item.name,
+                      avatarUrl: item.avatarUrl,
+                      lastMessage: text,
+                      time: 'Just now',
+                      isOnline: true,
+                      stageTag: item.stageTag,
+                    );
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => ChatDetailPage(item: updatedItem),
                       ),
                     );
                   },

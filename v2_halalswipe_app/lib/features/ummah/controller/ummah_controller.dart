@@ -294,4 +294,99 @@ class UmmahController extends ChangeNotifier {
     }
     return false;
   }
+
+  /// Delete a post
+  Future<bool> deletePost(String postId) async {
+    try {
+      final response = await _networkCaller.deleteRequest(
+        endpoint: '${ApiEndpoints.ummahPosts}/$postId',
+      );
+      if (response.isSuccess) {
+        _posts.removeWhere((p) => p.id == postId);
+        notifyListeners();
+        return true;
+      }
+    } catch (e, stack) {
+      developer.log('Error deleting post $postId: $e', stackTrace: stack);
+    }
+    return false;
+  }
+
+  /// Delete a comment
+  Future<bool> deleteComment(String postId, String commentId) async {
+    try {
+      final response = await _networkCaller.deleteRequest(
+        endpoint: '/ummah/comments/$commentId',
+      );
+      if (response.isSuccess) {
+        _currentComments.removeWhere((c) => c.id == commentId);
+        final postIndex = _posts.indexWhere((p) => p.id == postId);
+        if (postIndex != -1 && _posts[postIndex].commentsCount > 0) {
+          _posts[postIndex] = _posts[postIndex].copyWith(
+            commentsCount: _posts[postIndex].commentsCount - 1,
+          );
+        }
+        notifyListeners();
+        return true;
+      }
+    } catch (e, stack) {
+      developer.log('Error deleting comment $commentId: $e', stackTrace: stack);
+    }
+    return false;
+  }
+
+  /// Report a post or user content for moderation
+  Future<bool> reportPost({
+    required String postId,
+    required String reportedUserId,
+    required String reason,
+    String? description,
+    String? commentId,
+  }) async {
+    try {
+      final body = <String, dynamic>{
+        'reason': reason,
+        'description': description ?? (commentId != null ? 'Reported from Ummah Comment' : 'Reported from Ummah Discussion Post'),
+        'targetType': commentId != null ? 'COMMENT' : (postId.isNotEmpty ? 'POST' : 'USER'),
+      };
+
+      if (reportedUserId.isNotEmpty) {
+        body['reportedId'] = reportedUserId;
+      }
+      if (postId.isNotEmpty) {
+        body['targetPostId'] = postId;
+      }
+      if (commentId != null && commentId.isNotEmpty) {
+        body['targetCommentId'] = commentId;
+      }
+
+      final response = await _networkCaller.postRequest(
+        endpoint: ApiEndpoints.safetyReport,
+        body: body,
+      );
+      return response.isSuccess;
+    } catch (e, stack) {
+      developer.log('Error reporting post $postId: $e', stackTrace: stack);
+      return false;
+    }
+  }
+
+  /// Block a user and hide their posts from feed
+  Future<bool> blockUser(String blockedUserId) async {
+    try {
+      final response = await _networkCaller.postRequest(
+        endpoint: ApiEndpoints.safetyBlock,
+        body: {'blockedId': blockedUserId},
+      );
+      if (response.isSuccess) {
+        // Immediately remove all posts by this author from local feed
+        _posts.removeWhere((p) => p.author.id == blockedUserId);
+        notifyListeners();
+        return true;
+      }
+    } catch (e, stack) {
+      developer.log('Error blocking user $blockedUserId: $e', stackTrace: stack);
+    }
+    return false;
+  }
 }

@@ -13,6 +13,7 @@ import '../features/profile_setup/page/profile_setup_page.dart';
 import '../features/roadmap/page/roadmap_journey_page.dart';
 import '../features/splash/page/splash_page.dart';
 import '../features/ummah/page/ummah_page.dart';
+import '../features/verification_gatekeeper/page/under_review_page.dart';
 import '../features/welcome/page/welcome_page.dart';
 import 'app_routes.dart';
 
@@ -28,6 +29,7 @@ class AppPages {
         AppRoutes.login: (context) => const LoginPage(),
         AppRoutes.signup: (context) => const SignupPage(),
         AppRoutes.profileSetup: (context) => const ProfileSetupPage(),
+        AppRoutes.underReview: (context) => const UnderReviewPage(),
         AppRoutes.home: (context) => const HomePage(),
         AppRoutes.messages: (context) => const MessagesPage(showAppBar: true),
         AppRoutes.filter: (context) => const FilterPage(),

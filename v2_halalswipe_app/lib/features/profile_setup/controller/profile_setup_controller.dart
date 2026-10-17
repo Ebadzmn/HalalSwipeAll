@@ -71,6 +71,8 @@ class ProfileSetupController extends ChangeNotifier {
   String waliName = '';
   String waliRelation = 'Father';
   String waliPhone = '';
+  String verificationStatus = 'UNVERIFIED'; // 'UNVERIFIED', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'
+  String? rejectionReason;
 
   // Halal Privacy & Safety Settings
   bool isWaliSupervisionActive = true;
@@ -165,7 +167,9 @@ class ProfileSetupController extends ChangeNotifier {
           }
 
           // Verification & Wali
-          if (data['isSelfieVerified'] == true) isSelfieVerified = true;
+          verificationStatus = (data['verificationStatus'] as String?)?.toUpperCase() ?? 'UNVERIFIED';
+          rejectionReason = data['rejectionReason'] as String?;
+          if (data['isSelfieVerified'] == true || verificationStatus == 'APPROVED') isSelfieVerified = true;
           if (data['waliName'] != null) waliName = data['waliName'];
           if (data['waliRelationship'] != null) waliRelation = data['waliRelationship'];
           if (data['waliPhone'] != null) waliPhone = data['waliPhone'];
@@ -326,7 +330,8 @@ class ProfileSetupController extends ChangeNotifier {
   // 6. Verification
   Future<bool> completeVerification() async {
     isVerificationDone = true;
-    isSelfieVerified = true;
+    verificationStatus = 'PENDING_REVIEW';
+    rejectionReason = null;
     notifyListeners();
 
     try {

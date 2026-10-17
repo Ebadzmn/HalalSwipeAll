@@ -6,24 +6,29 @@
     "auditLog": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\.be414fb41c432e668c4ed1c86457f31ff9a2daa5-audit.json",
     "files": [
         {
-            "date": 1790653119575,
-            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-09-29.log",
-            "hash": "cd4ec8ad12d42423f2f924f3e081d1c8a21fc081e6e4701d11e0c6bc1c74ddc5"
-        },
-        {
-            "date": 1790742790556,
-            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-09-30.log",
-            "hash": "5733e87c5ac2ab5245777b15118685064006547a0be09f18d8738b5a7bb5cf5c"
-        },
-        {
-            "date": 1790994969672,
-            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-03.log",
-            "hash": "3b184d41ac539ef51da30656c783e0720d3dd53a74ebbe31bdf70c8adfd0f3c5"
-        },
-        {
             "date": 1791167706983,
             "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-05.log",
             "hash": "54053dd81c74b417a8c38c4dc6752f528adc2d046450d1eb7491757aa943f729"
+        },
+        {
+            "date": 1791340973255,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-07.log",
+            "hash": "8a859b4725bdd7fc67b9cdee85cd1e7cb7969e8635d13a1586c170d06fb86dae"
+        },
+        {
+            "date": 1791796194830,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-12.log",
+            "hash": "9e68d4e8b330619614ca30a6902ee7cee385410e573344ec8cb15e88ad346c45"
+        },
+        {
+            "date": 1791868574780,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-13.log",
+            "hash": "1021f641e6a755519545f6aff50c184e7f603fceb9b7dc71063bd64d736f871a"
+        },
+        {
+            "date": 1792212204578,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-17.log",
+            "hash": "0807380c7468e04108c73f1ec8f2f7937456a0f899f41ae8b3bd95b93a80d36b"
         }
     ],
     "hashType": "sha256"

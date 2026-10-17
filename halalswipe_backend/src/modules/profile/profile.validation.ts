@@ -73,10 +73,28 @@ export const updateDealbreakersSchema = z.object({
   }),
 });
 
+export const submitVerificationSchema = z.object({
+  body: z.object({
+    nidNumber: z.string().optional(),
+    nidFrontImage: z.string().optional(),
+    nidBackImage: z.string().optional(),
+    liveSelfieImage: z.string().optional(),
+    waliName: z.string().optional(),
+    waliRelationship: z.string().optional(),
+    waliRelation: z.string().optional(),
+    waliPhone: z.string().optional(),
+    waliEmail: z.string().optional(),
+  }),
+});
+
 export const verifyProfileSchema = z.object({
   body: z.object({
     isSelfieVerified: z.boolean().optional(),
     selfieImage: z.string().optional(),
+    nidNumber: z.string().optional(),
+    nidFrontImage: z.string().optional(),
+    nidBackImage: z.string().optional(),
+    liveSelfieImage: z.string().optional(),
     waliName: z.string().optional(),
     waliRelationship: z.string().optional(),
     waliRelation: z.string().optional(),

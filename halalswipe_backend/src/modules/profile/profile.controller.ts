@@ -51,6 +51,16 @@ export class ProfileController {
     ResponseBuilder.success(res, updated, 'Profile setup completed successfully');
   };
 
+  static submitVerification = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const updated = await profileService.submitVerification(req.user!.id, req.body);
+    ResponseBuilder.success(res, updated, 'Verification documents submitted for review');
+  };
+
+  static getVerificationStatus = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const status = await profileService.getVerificationStatus(req.user!.id);
+    ResponseBuilder.success(res, status, 'Verification status retrieved');
+  };
+
   static updatePrivacy = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const updated = await profileService.updatePrivacy(req.user!.id, req.body);
     ResponseBuilder.success(res, updated, 'Privacy settings updated successfully');

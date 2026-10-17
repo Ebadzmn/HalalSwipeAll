@@ -20,6 +20,7 @@ import { mediaRoutes } from './modules/media/media.routes';
 import { notificationRoutes } from './modules/notifications/notification.routes';
 import { safetyRoutes } from './modules/safety/safety.routes';
 import { callRoutes } from './modules/call/call.routes';
+import { adminRoutes } from './modules/admin/admin.routes';
 
 import path from 'path';
 
@@ -60,6 +61,7 @@ app.use(`${prefix}/media`, mediaRoutes);
 app.use(`${prefix}/notifications`, notificationRoutes);
 app.use(`${prefix}/safety`, safetyRoutes);
 app.use(`${prefix}/calls`, callRoutes);
+app.use(`${prefix}/admin`, adminRoutes);
 
 // Global Error Handler (must be last)
 app.use(errorMiddleware);

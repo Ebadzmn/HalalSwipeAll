@@ -1,12 +1,23 @@
 import { SafetyReport, UserBlock } from '../../database/models';
 
 export class SafetyService {
-  async reportUser(reporterId: string, reportedId: string, reason: string, description?: string) {
+  async reportUser(
+    reporterId: string,
+    reportedId?: string,
+    reason?: string,
+    description?: string,
+    targetType: 'USER' | 'POST' | 'COMMENT' = 'USER',
+    targetPostId?: string,
+    targetCommentId?: string,
+  ) {
     return SafetyReport.create({
       reporterId,
-      reportedId,
-      reason,
+      reportedId: reportedId || undefined,
+      reason: reason || 'INAPPROPRIATE_CONTENT',
       description,
+      targetType,
+      targetPostId: targetPostId || undefined,
+      targetCommentId: targetCommentId || undefined,
     });
   }
 

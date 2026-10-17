@@ -24,6 +24,8 @@ class ApiEndpoints {
   static const String intentions = '/profile/intentions';
   static const String dealbreakers = '/profile/dealbreakers';
   static const String verifyProfile = '/profile/verify';
+  static const String submitVerification = '/profile/verification/submit';
+  static const String verificationStatus = '/profile/verification/status';
   static const String privacy = '/profile/privacy';
   static const String completeSetup = '/profile/complete-setup';
 
@@ -46,6 +48,11 @@ class ApiEndpoints {
   // Ummah Community & Resources
   static const String ummahPosts = '/ummah/posts';
   static const String ummahResources = '/ummah/resources';
+
+  // Safety & Moderation
+  static const String safetyReport = '/safety/report';
+  static const String safetyBlock = '/safety/block';
+  static const String safetyBlocked = '/safety/blocked';
 
   // Nikah Roadmap Endpoints
   static String roadmap(String matchId) => '/roadmap/$matchId';

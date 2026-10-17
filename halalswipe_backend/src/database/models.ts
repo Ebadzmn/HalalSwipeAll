@@ -46,6 +46,8 @@ const UserSchema = new Schema<IUser>(
   { timestamps: true },
 );
 
+export type VerificationStatus = 'UNVERIFIED' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
+
 export interface IProfile extends Document {
   userId: mongoose.Types.ObjectId;
   fullName: string;
@@ -104,6 +106,16 @@ export interface IProfile extends Document {
   dealbreakers: string[];
 
   isSelfieVerified: boolean;
+  verificationStatus: VerificationStatus;
+  nidNumber?: string;
+  nidFrontImage?: string;
+  nidBackImage?: string;
+  liveSelfieImage?: string;
+  verificationSubmittedAt?: Date;
+  verificationReviewedAt?: Date;
+  verificationReviewedBy?: mongoose.Types.ObjectId;
+  rejectionReason?: string;
+
   isWaliSupervisionActive?: boolean;
   isIncognitoMode?: boolean;
   showInDiscovery?: boolean;
@@ -189,6 +201,20 @@ const ProfileSchema = new Schema<IProfile>(
     dealbreakers: { type: [String], default: [] },
 
     isSelfieVerified: { type: Boolean, default: false },
+    verificationStatus: {
+      type: String,
+      enum: ['UNVERIFIED', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'],
+      default: 'UNVERIFIED',
+    },
+    nidNumber: { type: String },
+    nidFrontImage: { type: String },
+    nidBackImage: { type: String },
+    liveSelfieImage: { type: String },
+    verificationSubmittedAt: { type: Date },
+    verificationReviewedAt: { type: Date },
+    verificationReviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    rejectionReason: { type: String },
+
     isWaliSupervisionActive: { type: Boolean, default: true },
     isIncognitoMode: { type: Boolean, default: false },
     showInDiscovery: { type: Boolean, default: true },
@@ -199,7 +225,7 @@ const ProfileSchema = new Schema<IProfile>(
   { timestamps: true },
 );
 ProfileSchema.index({ locationGeo: '2dsphere' });
-ProfileSchema.index({ gender: 1, showInDiscovery: 1, isIncognitoMode: 1 });
+ProfileSchema.index({ gender: 1, showInDiscovery: 1, isIncognitoMode: 1, verificationStatus: 1 });
 
 // ================= SWIPE MODEL =================
 export interface ISwipe extends Document {
@@ -538,7 +564,10 @@ UmmahResourceSchema.index({ isPublished: 1, orderIndex: 1 });
 // ================= SAFETY & MODERATION MODELS =================
 export interface ISafetyReport extends Document {
   reporterId: mongoose.Types.ObjectId;
-  reportedId: mongoose.Types.ObjectId;
+  reportedId?: mongoose.Types.ObjectId;
+  targetType?: 'USER' | 'POST' | 'COMMENT';
+  targetPostId?: mongoose.Types.ObjectId;
+  targetCommentId?: mongoose.Types.ObjectId;
   reason: string;
   description?: string;
   status: string;
@@ -548,7 +577,10 @@ export interface ISafetyReport extends Document {
 const SafetyReportSchema = new Schema<ISafetyReport>(
   {
     reporterId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
-    reportedId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    reportedId: { type: Schema.Types.ObjectId, ref: 'User' },
+    targetType: { type: String, enum: ['USER', 'POST', 'COMMENT'], default: 'USER' },
+    targetPostId: { type: Schema.Types.ObjectId, ref: 'UmmahPost' },
+    targetCommentId: { type: Schema.Types.ObjectId, ref: 'UmmahComment' },
     reason: { type: String, required: true },
     description: { type: String },
     status: { type: String, default: 'PENDING' },

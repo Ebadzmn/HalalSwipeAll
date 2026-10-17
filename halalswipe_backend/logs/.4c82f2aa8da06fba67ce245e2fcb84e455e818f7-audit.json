@@ -6,24 +6,29 @@
     "auditLog": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\.4c82f2aa8da06fba67ce245e2fcb84e455e818f7-audit.json",
     "files": [
         {
-            "date": 1790653119577,
-            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\combined-2026-09-29.log",
-            "hash": "cf6d5f0e3c22b3bcd3bb17ea60d6719bb4c5bc7c80d1df3e390a626e096484e3"
-        },
-        {
-            "date": 1790742790559,
-            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\combined-2026-09-30.log",
-            "hash": "da64ff1073fa8147f622df5bfa027eecff888836635b0f504505217cfed7d864"
-        },
-        {
-            "date": 1790994969676,
-            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\combined-2026-10-03.log",
-            "hash": "419821ab6d1a96591f4011563a61d62ccf08fbcf8372483dd36cadc8e7c0f29f"
-        },
-        {
             "date": 1791167706986,
             "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\combined-2026-10-05.log",
             "hash": "97ca33744d0908f86b9437c40e5ea3ac5f27a0e1049fe67d38a81cf7c64e9d17"
+        },
+        {
+            "date": 1791340973258,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\combined-2026-10-07.log",
+            "hash": "4827808ab5a8dfe6a209d855ff8a3f835305a7f129fc290b386d197fbff4abd2"
+        },
+        {
+            "date": 1791796194834,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\combined-2026-10-12.log",
+            "hash": "4b640d37506c51543591ae2a30768e08c09797ac14ca0c5146fc450a160b36db"
+        },
+        {
+            "date": 1791868574797,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\combined-2026-10-13.log",
+            "hash": "8b6a3553e0bf7afbadee912c573364fcf18cd306cf1c5fa3032354088f377cc6"
+        },
+        {
+            "date": 1792212204582,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\combined-2026-10-17.log",
+            "hash": "23462a5080ef46053a0507bf97bd47ff788b0a08e4c35ceb1e602e068bebe939"
         }
     ],
     "hashType": "sha256"

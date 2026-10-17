@@ -6,7 +6,6 @@ import '../../../../core/widgets/halal_wave_background.dart';
 import '../../../../routes/app_routes.dart';
 import '../controller/login_controller.dart';
 import '../widgets/login_form_widget.dart';
-import '../widgets/social_login_widget.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -142,13 +141,9 @@ class _LoginPageState extends State<LoginPage> {
 
                       // 4. Login Form
                       LoginFormWidget(controller: _controller),
-                      const SizedBox(height: 28),
-
-                      // 5. Social Login
-                      const SocialLoginWidget(),
                       const SizedBox(height: 32),
 
-                      // 6. Sign Up Switch Action
+                      // 5. Sign Up Switch Action
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [

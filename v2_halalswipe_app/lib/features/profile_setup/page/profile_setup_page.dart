@@ -23,8 +23,15 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _controller.fetchProfileData();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _controller.fetchProfileData();
+      if (!mounted) return;
+      if (_controller.verificationStatus == 'PENDING_REVIEW') {
+        Navigator.of(context).pushNamedAndRemoveUntil(
+          AppRoutes.underReview,
+          (route) => false,
+        );
+      }
     });
   }
 
@@ -221,7 +228,12 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
                               return;
                             }
                             await Navigator.of(context).push(
-                              MaterialPageRoute(builder: (context) => const VerificationPage()),
+                              MaterialPageRoute(
+                                builder: (context) => VerificationPage(
+                                  isRejected: _controller.verificationStatus == 'REJECTED',
+                                  rejectionReason: _controller.rejectionReason,
+                                ),
+                              ),
                             );
                           },
                         ),
@@ -244,7 +256,14 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
                           final success = await _controller.completeEntireSetup();
                           if (context.mounted) {
                             if (success) {
-                              Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+                              if (_controller.verificationStatus == 'APPROVED') {
+                                Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+                              } else {
+                                Navigator.of(context).pushNamedAndRemoveUntil(
+                                  AppRoutes.underReview,
+                                  (route) => false,
+                                );
+                              }
                             } else {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(content: Text('Failed to finalize profile. Please try again.')),
@@ -317,7 +336,14 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
     } else if (!_controller.isDealbreakersDone) {
       Navigator.of(context).push(MaterialPageRoute(builder: (context) => const DealbreakersPage()));
     } else if (!_controller.isVerificationDone) {
-      Navigator.of(context).push(MaterialPageRoute(builder: (context) => const VerificationPage()));
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) => VerificationPage(
+            isRejected: _controller.verificationStatus == 'REJECTED',
+            rejectionReason: _controller.rejectionReason,
+          ),
+        ),
+      );
     }
   }
 

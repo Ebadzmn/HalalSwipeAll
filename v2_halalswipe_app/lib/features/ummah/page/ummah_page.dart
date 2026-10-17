@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/services/storage_service.dart';
 import '../controller/ummah_controller.dart';
 import '../models/ummah_models.dart';
 
@@ -14,16 +15,374 @@ class UmmahPage extends StatefulWidget {
 class _UmmahPageState extends State<UmmahPage> {
   late final UmmahController _controller;
 
+  String? _currentUserId;
+
   @override
   void initState() {
     super.initState();
     _controller = UmmahController();
+    _currentUserId = StorageService().getUserId();
   }
 
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  void _showPostOptions(UmmahPostModel topic) {
+    final isOwner = _currentUserId != null && topic.author.id == _currentUserId;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD4C2C7),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                if (isOwner)
+                  ListTile(
+                    leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626)),
+                    title: Text(
+                      'Delete Post',
+                      style: GoogleFonts.inter(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFFDC2626),
+                      ),
+                    ),
+                    onTap: () async {
+                      Navigator.of(context).pop();
+                      final confirm = await _showConfirmDialog(
+                        title: 'Delete Post',
+                        message: 'Are you sure you want to delete this discussion post?',
+                        confirmText: 'Delete',
+                        isDestructive: true,
+                      );
+                      if (confirm == true) {
+                        final ok = await _controller.deletePost(topic.id);
+                        if (mounted) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            SnackBar(
+                              content: Text(ok ? 'Post deleted successfully' : 'Failed to delete post'),
+                              backgroundColor: ok ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                  )
+                else ...[
+                  ListTile(
+                    leading: const Icon(Icons.flag_outlined, color: Color(0xFFD97706)),
+                    title: Text(
+                      'Report Post / Inappropriate Content',
+                      style: GoogleFonts.inter(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF1E0A12),
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Flag for moderator review under Islamic guidelines',
+                      style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF7A6B71)),
+                    ),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      _showReportDialog(topic.id, topic.author.id ?? '');
+                    },
+                  ),
+                  if (topic.author.id != null && topic.author.id!.isNotEmpty)
+                    ListTile(
+                      leading: const Icon(Icons.block_rounded, color: Color(0xFFDC2626)),
+                      title: Text(
+                        'Block User (${topic.author.name})',
+                        style: GoogleFonts.inter(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFFDC2626),
+                        ),
+                      ),
+                      subtitle: Text(
+                        'You will not see posts or comments from this user',
+                        style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF7A6B71)),
+                      ),
+                      onTap: () async {
+                        Navigator.of(context).pop();
+                        final confirm = await _showConfirmDialog(
+                          title: 'Block User',
+                          message: 'Are you sure you want to block ${topic.author.name}? Their posts will be hidden from your feed.',
+                          confirmText: 'Block',
+                          isDestructive: true,
+                        );
+                        if (confirm == true) {
+                          final ok = await _controller.blockUser(topic.author.id!);
+                          if (mounted) {
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              SnackBar(
+                                content: Text(ok ? 'User has been blocked' : 'Failed to block user'),
+                                backgroundColor: ok ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<bool?> _showConfirmDialog({
+    required String title,
+    required String message,
+    required String confirmText,
+    bool isDestructive = false,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          title,
+          style: GoogleFonts.inter(fontSize: 17, fontWeight: FontWeight.w700, color: const Color(0xFF1E0A12)),
+        ),
+        content: Text(
+          message,
+          style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF5A484E)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.inter(color: const Color(0xFF7A6B71), fontWeight: FontWeight.w600),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isDestructive ? const Color(0xFFDC2626) : const Color(0xFF6E0D2A),
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(
+              confirmText,
+              style: GoogleFonts.inter(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showReportDialog(String postId, String reportedUserId, {String? commentId}) {
+    String selectedReason = 'INAPPROPRIATE_CONTENT';
+    final detailsController = TextEditingController();
+
+    final reasons = [
+      {'key': 'INAPPROPRIATE_CONTENT', 'label': 'Inappropriate or Unislamic content'},
+      {'key': 'HARASSMENT', 'label': 'Disrespectful language or harassment'},
+      {'key': 'SPAM', 'label': 'Spam, advertising, or self-promotion'},
+      {'key': 'MISINFORMATION', 'label': 'Misleading religious information'},
+      {'key': 'OTHER', 'label': 'Other safety concerns'},
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setReportState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(context).viewInsets.bottom,
+                left: 20,
+                right: 20,
+                top: 16,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD4C2C7),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        const Icon(Icons.shield_outlined, color: Color(0xFF6E0D2A), size: 22),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Report Community Content',
+                          style: GoogleFonts.inter(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFF1E0A12),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Help us maintain a respectful, halal and welcoming space for all brothers and sisters.',
+                      style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF7A6B71)),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Reason for report',
+                      style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: const Color(0xFF2C141C)),
+                    ),
+                    const SizedBox(height: 8),
+                    ...reasons.map((r) {
+                      final isSelected = selectedReason == r['key'];
+                      return InkWell(
+                        onTap: () {
+                          setReportState(() {
+                            selectedReason = r['key']!;
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: isSelected ? const Color(0xFFFDE8EF) : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isSelected ? const Color(0xFF6E0D2A) : const Color(0xFFEBE3E6),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                                size: 18,
+                                color: isSelected ? const Color(0xFF6E0D2A) : const Color(0xFFB5A4AA),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  r['label']!,
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                                    color: isSelected ? const Color(0xFF6E0D2A) : const Color(0xFF3B2D32),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Additional details (optional)',
+                      style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: const Color(0xFF2C141C)),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      controller: detailsController,
+                      maxLines: 3,
+                      decoration: InputDecoration(
+                        hintText: 'Describe why this content violates community guidelines...',
+                        hintStyle: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF9E8D93)),
+                        filled: true,
+                        fillColor: const Color(0xFFF9F5F6),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE5D5DA)),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFFE5D5DA)),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFF6E0D2A)),
+                        ),
+                        contentPadding: const EdgeInsets.all(12),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF6E0D2A),
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        ),
+                        onPressed: () async {
+                          Navigator.of(context).pop();
+                          final ok = await _controller.reportPost(
+                            postId: postId,
+                            reportedUserId: reportedUserId,
+                            reason: selectedReason,
+                            description: detailsController.text.trim().isNotEmpty
+                                ? detailsController.text.trim()
+                                : null,
+                            commentId: commentId,
+                          );
+                          if (mounted) {
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              SnackBar(
+                                content: Text(ok
+                                    ? 'Thank you. Your report has been submitted for moderation.'
+                                    : 'Failed to submit report. Please try again.'),
+                                backgroundColor: ok ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                              ),
+                            );
+                          }
+                        },
+                        child: Text(
+                          'Submit Report',
+                          style: GoogleFonts.inter(fontSize: 14.5, fontWeight: FontWeight.w600, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   void _showCreatePostSheet() {
@@ -664,7 +1023,7 @@ class _UmmahPageState extends State<UmmahPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Author & Anonymous badge
+                            // Author & Anonymous badge with More Options button
                             Row(
                               children: [
                                 Text(
@@ -689,6 +1048,19 @@ class _UmmahPageState extends State<UmmahPage> {
                                     ),
                                   ),
                                 ],
+                                const Spacer(),
+                                InkWell(
+                                  onTap: () => _showPostOptions(topic),
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(4.0),
+                                    child: Icon(
+                                      Icons.more_horiz_rounded,
+                                      size: 18,
+                                      color: Color(0xFF9E8D93),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                             const SizedBox(height: 4),
@@ -1072,10 +1444,18 @@ class _UmmahPageState extends State<UmmahPage> {
                                       ),
                                     ),
                                   ),
-                                  IconButton(
-                                    icon: const Icon(Icons.close_rounded, color: Color(0xFF6E5E64)),
-                                    onPressed: () => Navigator.of(context).pop(),
-                                  ),
+                                Row(
+                                  children: [
+                                    IconButton(
+                                      icon: const Icon(Icons.more_horiz_rounded, color: Color(0xFF6E5E64)),
+                                      onPressed: () => _showPostOptions(topic),
+                                    ),
+                                    IconButton(
+                                      icon: const Icon(Icons.close_rounded, color: Color(0xFF6E5E64)),
+                                      onPressed: () => Navigator.of(context).pop(),
+                                    ),
+                                  ],
+                                ),
                                 ],
                               ),
                               const SizedBox(height: 6),
@@ -1149,10 +1529,8 @@ class _UmmahPageState extends State<UmmahPage> {
                                       itemBuilder: (context, index) {
                                         final comment = _controller.currentComments[index];
                                         return _buildCommentItem(
-                                          author: comment.author.name,
-                                          time: comment.timeAgo,
-                                          comment: comment.content,
-                                          isAnonymous: comment.isAnonymous,
+                                          comment: comment,
+                                          postId: topic.id,
                                         );
                                       },
                                     ),
@@ -1252,11 +1630,11 @@ class _UmmahPageState extends State<UmmahPage> {
   }
 
   Widget _buildCommentItem({
-    required String author,
-    required String time,
-    required String comment,
-    bool isAnonymous = false,
+    required UmmahCommentModel comment,
+    required String postId,
   }) {
+    final isOwner = _currentUserId != null && comment.author.id == _currentUserId;
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 16.0),
       child: Column(
@@ -1268,10 +1646,10 @@ class _UmmahPageState extends State<UmmahPage> {
               Row(
                 children: [
                   Text(
-                    author,
+                    comment.author.name,
                     style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w700, color: const Color(0xFF1E0A12)),
                   ),
-                  if (isAnonymous) ...[
+                  if (comment.isAnonymous) ...[
                     const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
@@ -1287,19 +1665,154 @@ class _UmmahPageState extends State<UmmahPage> {
                   ],
                 ],
               ),
-              Text(
-                time,
-                style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF7A6B71)),
+              Row(
+                children: [
+                  Text(
+                    comment.timeAgo,
+                    style: GoogleFonts.inter(fontSize: 11.5, color: const Color(0xFF7A6B71)),
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    onTap: () => _showCommentOptions(comment, postId),
+                    borderRadius: BorderRadius.circular(12),
+                    child: const Padding(
+                      padding: EdgeInsets.all(4.0),
+                      child: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 16,
+                        color: Color(0xFF9E8D93),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: 4),
           Text(
-            comment,
+            comment.content,
             style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF4A3E42)),
           ),
         ],
       ),
+    );
+  }
+
+  void _showCommentOptions(UmmahCommentModel comment, String postId) {
+    final isOwner = _currentUserId != null && comment.author.id == _currentUserId;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (context) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD4C2C7),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                if (isOwner)
+                  ListTile(
+                    leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFDC2626)),
+                    title: Text(
+                      'Delete Comment',
+                      style: GoogleFonts.inter(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFFDC2626),
+                      ),
+                    ),
+                    onTap: () async {
+                      Navigator.of(context).pop();
+                      final confirm = await _showConfirmDialog(
+                        title: 'Delete Comment',
+                        message: 'Are you sure you want to delete your comment?',
+                        confirmText: 'Delete',
+                        isDestructive: true,
+                      );
+                      if (confirm == true) {
+                        final ok = await _controller.deleteComment(postId, comment.id);
+                        if (mounted) {
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            SnackBar(
+                              content: Text(ok ? 'Comment deleted' : 'Failed to delete comment'),
+                              backgroundColor: ok ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                  )
+                else ...[
+                  ListTile(
+                    leading: const Icon(Icons.flag_outlined, color: Color(0xFFD97706)),
+                    title: Text(
+                      'Report Comment',
+                      style: GoogleFonts.inter(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF1E0A12),
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Flag inappropriate or offensive comment',
+                      style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF7A6B71)),
+                    ),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      _showReportDialog(postId, comment.author.id ?? '', commentId: comment.id);
+                    },
+                  ),
+                  if (comment.author.id != null && comment.author.id!.isNotEmpty)
+                    ListTile(
+                      leading: const Icon(Icons.block_rounded, color: Color(0xFFDC2626)),
+                      title: Text(
+                        'Block User (${comment.author.name})',
+                        style: GoogleFonts.inter(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFFDC2626),
+                        ),
+                      ),
+                      onTap: () async {
+                        Navigator.of(context).pop();
+                        final confirm = await _showConfirmDialog(
+                          title: 'Block User',
+                          message: 'Are you sure you want to block ${comment.author.name}?',
+                          confirmText: 'Block',
+                          isDestructive: true,
+                        );
+                        if (confirm == true) {
+                          final ok = await _controller.blockUser(comment.author.id!);
+                          if (mounted) {
+                            ScaffoldMessenger.of(this.context).showSnackBar(
+                              SnackBar(
+                                content: Text(ok ? 'User blocked' : 'Failed to block user'),
+                                backgroundColor: ok ? const Color(0xFF047857) : const Color(0xFFDC2626),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

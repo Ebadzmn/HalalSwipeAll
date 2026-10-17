@@ -145,6 +145,7 @@ class _MessagesPageState extends State<MessagesPage> {
           }
         }
 
+        if (!mounted) return;
         setState(() {
           _newMatches = newMatchesList;
           _conversations = convList;
@@ -154,6 +155,7 @@ class _MessagesPageState extends State<MessagesPage> {
       }
     } catch (_) {}
 
+    if (!mounted) return;
     setState(() {
       _newMatches = [];
       _conversations = [];
@@ -769,22 +771,22 @@ class _MessagesPageState extends State<MessagesPage> {
   void _openChatDetail(BuildContext context, ConversationItem item) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (context) => _ChatDetailPage(item: item),
+        builder: (context) => ChatDetailPage(item: item),
       ),
     );
   }
 }
 
-class _ChatDetailPage extends StatefulWidget {
+class ChatDetailPage extends StatefulWidget {
   final ConversationItem item;
 
-  const _ChatDetailPage({required this.item});
+  const ChatDetailPage({super.key, required this.item});
 
   @override
-  State<_ChatDetailPage> createState() => _ChatDetailPageState();
+  State<ChatDetailPage> createState() => _ChatDetailPageState();
 }
 
-class _ChatDetailPageState extends State<_ChatDetailPage> with TickerProviderStateMixin {
+class _ChatDetailPageState extends State<ChatDetailPage> with TickerProviderStateMixin {
   final TextEditingController _msgInputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final ChatRepository _chatRepo = ChatRepository(ServiceLocator.networkCaller);

@@ -3,6 +3,7 @@ import '../../../core/services/service_locator.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../routes/app_routes.dart';
 import '../../profile/data/user_repository.dart';
+import '../../verification_gatekeeper/page/under_review_page.dart';
 
 class SplashController extends ChangeNotifier {
   final StorageService _storageService = ServiceLocator.storageService;
@@ -19,11 +20,27 @@ class SplashController extends ChangeNotifier {
         if (profileRes.isSuccess && profileRes.data != null) {
           final data = profileRes.data!['data'] ?? profileRes.data!;
           final isCompleted = data['isCompleted'] == true || (data['wizardStepCompleted'] ?? 0) >= 6;
-          
+          final verificationStatus = (data['verificationStatus'] as String?)?.toUpperCase() ?? 'UNVERIFIED';
+          final rejectionReason = data['rejectionReason'] as String?;
+
           if (context.mounted) {
-            if (isCompleted) {
+            if (verificationStatus == 'PENDING_REVIEW') {
+              Navigator.of(context).pushReplacementNamed(AppRoutes.underReview);
+            } else if (verificationStatus == 'REJECTED') {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(
+                  builder: (_) => UnderReviewPage(
+                    isRejected: true,
+                    rejectionReason: rejectionReason ?? 'Please re-upload clear verification documents.',
+                  ),
+                ),
+              );
+            } else if (verificationStatus == 'APPROVED' && isCompleted) {
               Navigator.of(context).pushReplacementNamed(AppRoutes.home);
+            } else if (!isCompleted) {
+              Navigator.of(context).pushReplacementNamed(AppRoutes.profileSetup);
             } else {
+              // Unverified completed profile -> send to profile setup to submit verification
               Navigator.of(context).pushReplacementNamed(AppRoutes.profileSetup);
             }
           }

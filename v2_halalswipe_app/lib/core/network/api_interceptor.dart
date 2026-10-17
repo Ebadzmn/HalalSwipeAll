@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import '../../app.dart';
+import '../../routes/app_routes.dart';
 import '../services/storage_service.dart';
 
 /// ANSI Color Codes for Rich Terminal Styling
@@ -72,7 +75,24 @@ class ApiInterceptor extends Interceptor {
     if (kDebugMode) {
       _logError(err);
     }
+
+    // Auto-logout if unauthorized (e.g. token expired, invalid token, or user deleted from database)
+    if (err.response?.statusCode == 401) {
+      _handleUnauthorized();
+    }
+
     super.onError(err, handler);
+  }
+
+  void _handleUnauthorized() {
+    _storageService.clear();
+    final context = appNavigatorKey.currentContext;
+    if (context != null) {
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppRoutes.login,
+        (route) => false,
+      );
+    }
   }
 
   // ================= PREMIUM FORMATTED LOGGERS =================

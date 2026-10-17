@@ -1,13 +1,28 @@
 import { ProfileRepository } from './profile.repository';
 import { NotFoundError } from '../../common/errors/not-found.error';
+import { User, Profile } from '../../database/models';
 
 const profileRepo = new ProfileRepository();
 
 export class ProfileService {
   async getProfile(userId: string) {
-    const profile = await profileRepo.findByUserId(userId);
+    let profile = await profileRepo.findByUserId(userId);
     if (!profile) {
-      throw new NotFoundError('Profile not found');
+      const user = await User.findById(userId);
+      if (user) {
+        profile = await Profile.create({
+          userId: user._id,
+          fullName: user.email ? user.email.split('@')[0] : 'User',
+          gender: 'MALE',
+          dateOfBirth: new Date('2000-01-01'),
+          city: 'Not Set',
+          country: 'Not Set',
+          wizardStepCompleted: 0,
+          isCompleted: false,
+        });
+      } else {
+        throw new NotFoundError('Profile not found');
+      }
     }
     return profile;
   }
@@ -123,13 +138,52 @@ export class ProfileService {
     });
   }
 
+  async submitVerification(userId: string, data: any) {
+    const current = await this.getProfile(userId);
+    const completedSteps = this.trackStep(current.completedSteps || [], 'verification');
+
+    const updatePayload: any = {
+      verificationStatus: 'PENDING_REVIEW',
+      verificationSubmittedAt: new Date(),
+      rejectionReason: null,
+      completedSteps,
+      wizardStepCompleted: Math.max(current.wizardStepCompleted, 6),
+    };
+
+    if (data.nidNumber) updatePayload.nidNumber = data.nidNumber;
+    if (data.nidFrontImage) updatePayload.nidFrontImage = data.nidFrontImage;
+    if (data.nidBackImage) updatePayload.nidBackImage = data.nidBackImage;
+    if (data.liveSelfieImage) updatePayload.liveSelfieImage = data.liveSelfieImage;
+    if (data.waliName) updatePayload.waliName = data.waliName;
+    if (data.waliRelationship || data.waliRelation) {
+      updatePayload.waliRelationship = data.waliRelationship || data.waliRelation;
+    }
+    if (data.waliPhone) updatePayload.waliPhone = data.waliPhone;
+    if (data.waliEmail) updatePayload.waliEmail = data.waliEmail;
+
+    return profileRepo.updateByUserId(userId, updatePayload);
+  }
+
+  async getVerificationStatus(userId: string) {
+    const profile = await this.getProfile(userId);
+    return {
+      verificationStatus: profile.verificationStatus || 'UNVERIFIED',
+      isSelfieVerified: profile.isSelfieVerified || false,
+      rejectionReason: profile.rejectionReason,
+      verificationSubmittedAt: profile.verificationSubmittedAt,
+      verificationReviewedAt: profile.verificationReviewedAt,
+      nidNumber: profile.nidNumber ? `***${profile.nidNumber.slice(-4)}` : undefined,
+    };
+  }
+
   async verifyProfile(userId: string, data: any) {
     const current = await this.getProfile(userId);
     const completedSteps = this.trackStep(current.completedSteps || [], 'verification');
 
     const updatePayload: any = {
       ...data,
-      isSelfieVerified: true,
+      verificationStatus: 'PENDING_REVIEW',
+      verificationSubmittedAt: new Date(),
       completedSteps,
       wizardStepCompleted: Math.max(current.wizardStepCompleted, 6),
     };

@@ -9,6 +9,7 @@ import {
   updateIntentionsSchema,
   updateDealbreakersSchema,
   verifyProfileSchema,
+  submitVerificationSchema,
   updateProfileWizardSchema,
   updatePrivacySchema,
 } from './profile.validation';
@@ -26,6 +27,8 @@ router.patch('/intentions', validate(updateIntentionsSchema), asyncHandler(Profi
 router.patch('/dealbreakers', validate(updateDealbreakersSchema), asyncHandler(ProfileController.updateDealbreakers));
 router.patch('/privacy', validate(updatePrivacySchema), asyncHandler(ProfileController.updatePrivacy));
 router.post('/verify', validate(verifyProfileSchema), asyncHandler(ProfileController.verifyProfile));
+router.post('/verification/submit', validate(submitVerificationSchema), asyncHandler(ProfileController.submitVerification));
+router.get('/verification/status', asyncHandler(ProfileController.getVerificationStatus));
 router.post('/complete-setup', asyncHandler(ProfileController.completeSetup));
 
 // Generic wizard fallback

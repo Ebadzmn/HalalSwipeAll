@@ -1,9 +1,22 @@
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../../../routes/app_routes.dart';
+import '../../../../core/services/service_locator.dart';
+import '../../profile/data/user_repository.dart';
 import '../controller/profile_setup_controller.dart';
 
 class VerificationPage extends StatefulWidget {
-  const VerificationPage({super.key});
+  final String? rejectionReason;
+  final bool isRejected;
+
+  const VerificationPage({
+    super.key,
+    this.rejectionReason,
+    this.isRejected = false,
+  });
 
   @override
   State<VerificationPage> createState() => _VerificationPageState();
@@ -11,11 +24,404 @@ class VerificationPage extends StatefulWidget {
 
 class _VerificationPageState extends State<VerificationPage> {
   final _controller = ProfileSetupController();
+  final _userRepo = UserRepository(ServiceLocator.networkCaller);
+  final ImagePicker _picker = ImagePicker();
 
-  // State flags for the 3 verification pillars
-  bool _isIdVerified = true;
-  bool _isSelfieVerified = true;
-  bool _isPhotoReviewed = true;
+  final TextEditingController _nidNumberController = TextEditingController();
+
+  // Local file paths
+  String? _nidFrontPath;
+  String? _nidBackPath;
+  String? _liveSelfiePath;
+
+  // Uploaded remote URLs
+  String? _nidFrontUrl;
+  String? _nidBackUrl;
+  String? _liveSelfieUrl;
+
+  // Loading states for individual uploads
+  bool _isUploadingFront = false;
+  bool _isUploadingBack = false;
+  bool _isUploadingSelfie = false;
+  bool _isSubmitting = false;
+
+  @override
+  void dispose() {
+    _nidNumberController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickImageDoc({
+    required String type, // 'front', 'back', 'selfie'
+    required ImageSource source,
+    CameraDevice preferredCamera = CameraDevice.rear,
+  }) async {
+    try {
+      final XFile? file = await _picker.pickImage(
+        source: source,
+        preferredCameraDevice: preferredCamera,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 85,
+      );
+
+      if (file == null) return;
+
+      setState(() {
+        if (type == 'front') {
+          _nidFrontPath = file.path;
+          _isUploadingFront = true;
+        } else if (type == 'back') {
+          _nidBackPath = file.path;
+          _isUploadingBack = true;
+        } else if (type == 'selfie') {
+          _liveSelfiePath = file.path;
+          _isUploadingSelfie = true;
+        }
+      });
+
+      // Convert to base64 & upload to backend
+      final bytes = await File(file.path).readAsBytes();
+      final base64String = base64Encode(bytes);
+      final extension = file.path.split('.').last.toLowerCase();
+
+      final res = await _userRepo.uploadMedia(
+        base64Data: 'data:image/$extension;base64,$base64String',
+        extension: extension.isNotEmpty ? extension : 'jpg',
+      );
+
+      if (mounted) {
+        String? uploadedUrl;
+        if (res.data != null) {
+          if (res.data!['url'] != null) {
+            uploadedUrl = res.data!['url'] as String?;
+          } else if (res.data!['data'] != null && res.data!['data'] is Map) {
+            uploadedUrl = res.data!['data']['url'] as String?;
+          }
+        }
+
+        if (res.isSuccess && uploadedUrl != null && uploadedUrl.isNotEmpty) {
+          setState(() {
+            if (type == 'front') {
+              _nidFrontUrl = uploadedUrl;
+            } else if (type == 'back') {
+              _nidBackUrl = uploadedUrl;
+            } else if (type == 'selfie') {
+              _liveSelfieUrl = uploadedUrl;
+            }
+          });
+
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                type == 'front'
+                    ? 'NID front photo uploaded successfully'
+                    : type == 'back'
+                        ? 'NID back photo uploaded successfully'
+                        : 'Live selfie uploaded successfully',
+              ),
+              backgroundColor: const Color(0xFF10B981),
+              duration: const Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                (res.message != null && res.message!.isNotEmpty)
+                    ? res.message!
+                    : 'Upload failed. Please tap again to retry.',
+              ),
+              backgroundColor: Colors.redAccent,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to capture/upload photo: ${e.toString()}'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          if (type == 'front') _isUploadingFront = false;
+          if (type == 'back') _isUploadingBack = false;
+          if (type == 'selfie') _isUploadingSelfie = false;
+        });
+      }
+    }
+  }
+
+  void _showImageSourceSheet({required String type}) {
+    final bool isSelfie = type == 'selfie';
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  isSelfie ? 'Take Live Facial Selfie' : 'Choose Document Photo',
+                  style: GoogleFonts.inter(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDE8EF),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.camera_alt_rounded, color: Color(0xFF8C1436)),
+                  ),
+                  title: Text(
+                    isSelfie ? 'Open Front Camera' : 'Take Photo with Camera',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                  subtitle: Text(
+                    isSelfie ? 'Take a clear, well-lit selfie now' : 'Capture your ID clearly',
+                    style: GoogleFonts.inter(fontSize: 12, color: Colors.grey),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _pickImageDoc(
+                      type: type,
+                      source: ImageSource.camera,
+                      preferredCamera: isSelfie ? CameraDevice.front : CameraDevice.rear,
+                    );
+                  },
+                ),
+                if (!isSelfie)
+                  ListTile(
+                    leading: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(Icons.photo_library_rounded, color: Color(0xFF334155)),
+                    ),
+                    title: Text(
+                      'Choose from Gallery',
+                      style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: Text(
+                      'Select an existing image from phone',
+                      style: GoogleFonts.inter(fontSize: 12, color: Colors.grey),
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _pickImageDoc(type: type, source: ImageSource.gallery);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<String?> _ensureUploaded(String? currentUrl, String? localPath) async {
+    if (currentUrl != null && currentUrl.isNotEmpty) {
+      return currentUrl;
+    }
+    if (localPath == null) return null;
+    final file = File(localPath);
+    if (!file.existsSync()) return null;
+
+    try {
+      final bytes = await file.readAsBytes();
+      final base64String = base64Encode(bytes);
+      final extension = localPath.split('.').last.toLowerCase();
+
+      final res = await _userRepo.uploadMedia(
+        base64Data: 'data:image/$extension;base64,$base64String',
+        extension: extension.isNotEmpty ? extension : 'jpg',
+      );
+
+      if (res.data != null) {
+        if (res.data!['url'] != null) {
+          return res.data!['url'] as String?;
+        } else if (res.data!['data'] != null && res.data!['data'] is Map) {
+          return res.data!['data']['url'] as String?;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<void> _handleSubmit() async {
+    final nid = _nidNumberController.text.trim();
+    if (nid.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter your National ID / Smart Card number'),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (_nidFrontPath == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select or capture your NID front photo'),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (_liveSelfiePath == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please take a live selfie with your front camera'),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    try {
+      // Auto-upload if photo was captured locally but URL is not yet populated
+      String? front = _nidFrontUrl;
+      if (front == null || front.isEmpty) {
+        front = await _ensureUploaded(front, _nidFrontPath);
+        if (mounted && front != null) {
+          setState(() => _nidFrontUrl = front);
+        }
+      }
+
+      String? back = _nidBackUrl;
+      if ((back == null || back.isEmpty) && _nidBackPath != null) {
+        back = await _ensureUploaded(back, _nidBackPath);
+        if (mounted && back != null) {
+          setState(() => _nidBackUrl = back);
+        }
+      }
+
+      String? selfie = _liveSelfieUrl;
+      if (selfie == null || selfie.isEmpty) {
+        selfie = await _ensureUploaded(selfie, _liveSelfiePath);
+        if (mounted && selfie != null) {
+          setState(() => _liveSelfieUrl = selfie);
+        }
+      }
+
+      if (front == null || front.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not upload NID front photo. Please tap and choose again.'),
+              backgroundColor: Colors.redAccent,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (selfie == null || selfie.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Could not upload live selfie. Please retake photo.'),
+              backgroundColor: Colors.redAccent,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
+
+      final res = await _userRepo.submitVerification({
+        'nidNumber': nid,
+        'nidFrontImage': front,
+        'nidBackImage': back ?? front,
+        'liveSelfieImage': selfie,
+        'waliName': _controller.waliName,
+        'waliRelation': _controller.waliRelation,
+        'waliPhone': _controller.waliPhone,
+      });
+
+      if (res.isSuccess) {
+        _controller.completeVerification();
+
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Identity documents submitted for Admin review.'),
+              backgroundColor: Color(0xFF10B981),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          // Lock screen and route to UnderReview
+          Navigator.of(context).pushNamedAndRemoveUntil(
+            AppRoutes.underReview,
+            (route) => false,
+          );
+        }
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                (res.message != null && res.message!.isNotEmpty)
+                    ? res.message!
+                    : 'Submission failed. Please check network.',
+              ),
+              backgroundColor: Colors.redAccent,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to submit verification: ${e.toString()}'),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +430,7 @@ class _VerificationPageState extends State<VerificationPage> {
       body: SafeArea(
         child: Column(
           children: [
-            // Top App Bar with back arrow
+            // Top App Bar
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
@@ -49,164 +455,230 @@ class _VerificationPageState extends State<VerificationPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
 
-                    // 1. Double Concentric Pink Circle with Shield Badge
+                    // Shield Badge
                     Center(
                       child: Container(
-                        width: 96,
-                        height: 96,
+                        width: 88,
+                        height: 88,
                         decoration: const BoxDecoration(
                           shape: BoxShape.circle,
-                          color: Color(0xFFFDE8EF), // Outer soft pink circle
+                          color: Color(0xFFFDE8EF),
                         ),
                         child: Center(
                           child: Container(
-                            width: 68,
-                            height: 68,
+                            width: 62,
+                            height: 62,
                             decoration: const BoxDecoration(
                               shape: BoxShape.circle,
-                              color: Color(0xFFF7CAD7), // Inner tinted circle
+                              color: Color(0xFFF7CAD7),
                             ),
-                            child: Center(
-                              child: Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  // Deep Burgundy Shield
-                                  const Icon(
-                                    Icons.shield_rounded,
-                                    color: Color(0xFF8C1436),
-                                    size: 42,
-                                  ),
-                                  // White Check inside
-                                  const Positioned(
-                                    top: 13,
-                                    child: Icon(
-                                      Icons.check_rounded,
-                                      color: Colors.white,
-                                      size: 18,
-                                    ),
-                                  ),
-                                ],
+                            child: const Center(
+                              child: Icon(
+                                Icons.shield_rounded,
+                                color: Color(0xFF8C1436),
+                                size: 36,
                               ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
 
-                    // 2. Title: "Stay Authentic"
+                    // Title
                     Text(
-                      'Stay Authentic',
+                      'Identity Verification',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.inter(
-                        fontSize: 26,
+                        fontSize: 24,
                         fontWeight: FontWeight.w800,
                         color: const Color(0xFF0A101D),
                         letterSpacing: -0.5,
                       ),
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
 
-                    // 3. Subtitle
+                    // Subtitle
                     Text(
-                      'Verified profiles create\na safer and more trusted\ncommunity.',
+                      widget.isRejected
+                          ? 'Your previous submission was not approved. Please review the reason below and submit clear, accurate documents.'
+                          : 'Please provide your National ID (NID) and a live selfie. Your profile will be reviewed by admin before entering discovery.',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.inter(
-                        fontSize: 14.5,
-                        color: const Color(0xFF64748B),
+                        fontSize: 13.5,
+                        color: widget.isRejected ? const Color(0xFFE11D48) : const Color(0xFF64748B),
                         height: 1.45,
                         fontWeight: FontWeight.w400,
                       ),
                     ),
-                    const SizedBox(height: 36),
+                    const SizedBox(height: 18),
 
-                    // 4. Three Verification Cards
+                    if (widget.isRejected && widget.rejectionReason != null) ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF1F2),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFFFECDD3)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.error_outline_rounded, size: 18, color: Color(0xFFBE123C)),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Reason for Rejection:',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFFBE123C),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              widget.rejectionReason!,
+                              style: GoogleFonts.inter(
+                                fontSize: 13,
+                                color: const Color(0xFF881337),
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
+                    // NID Number input
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFF1E6EA)),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                      child: TextField(
+                        controller: _nidNumberController,
+                        keyboardType: TextInputType.number,
+                        style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF0F172A), fontWeight: FontWeight.w600),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          icon: const Icon(Icons.credit_card_outlined, color: Color(0xFF8C1436), size: 20),
+                          hintText: 'Enter NID / Smart Card Number',
+                          hintStyle: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF94A3B8)),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+
+                    // 1. NID Front Card
                     _buildVerificationCard(
                       icon: Icons.badge_outlined,
-                      title: 'ID Verification',
-                      isVerified: _isIdVerified,
-                      onTap: () {
-                        setState(() => _isIdVerified = !_isIdVerified);
-                      },
+                      title: 'National ID (Front Side)',
+                      subtitle: _isUploadingFront
+                          ? 'Uploading document to server...'
+                          : (_nidFrontUrl != null
+                              ? 'Uploaded and ready ✓'
+                              : (_nidFrontPath != null
+                                  ? 'Selected (Ready to upload)'
+                                  : 'Tap to capture / upload front side')),
+                      isVerified: _nidFrontUrl != null,
+                      isLoading: _isUploadingFront,
+                      previewPath: _nidFrontPath,
+                      onTap: () => _showImageSourceSheet(type: 'front'),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
 
+                    // 2. NID Back Card
+                    _buildVerificationCard(
+                      icon: Icons.flip_to_back_rounded,
+                      title: 'National ID (Back Side)',
+                      subtitle: _isUploadingBack
+                          ? 'Uploading document to server...'
+                          : (_nidBackUrl != null
+                              ? 'Uploaded and ready ✓'
+                              : (_nidBackPath != null
+                                  ? 'Selected (Ready to upload)'
+                                  : 'Tap to capture / upload back side (Optional)')),
+                      isVerified: _nidBackUrl != null,
+                      isLoading: _isUploadingBack,
+                      previewPath: _nidBackPath,
+                      onTap: () => _showImageSourceSheet(type: 'back'),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // 3. Live Facial Selfie Card
                     _buildVerificationCard(
                       icon: Icons.camera_alt_outlined,
-                      title: 'Selfie Verification',
-                      isVerified: _isSelfieVerified,
-                      onTap: () {
-                        setState(() => _isSelfieVerified = !_isSelfieVerified);
-                      },
+                      title: 'Live Camera Selfie',
+                      subtitle: _isUploadingSelfie
+                          ? 'Uploading facial photo...'
+                          : (_liveSelfieUrl != null
+                              ? 'Selfie uploaded and ready ✓'
+                              : (_liveSelfiePath != null
+                                  ? 'Captured (Ready to upload)'
+                                  : 'Take live photo with front camera')),
+                      isVerified: _liveSelfieUrl != null,
+                      isLoading: _isUploadingSelfie,
+                      previewPath: _liveSelfiePath,
+                      isSelfie: true,
+                      onTap: () => _showImageSourceSheet(type: 'selfie'),
                     ),
-                    const SizedBox(height: 14),
-
-                    _buildVerificationCard(
-                      icon: Icons.image_outlined,
-                      title: 'Photo Review',
-                      isVerified: _isPhotoReviewed,
-                      onTap: () {
-                        setState(() => _isPhotoReviewed = !_isPhotoReviewed);
-                      },
-                    ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
                   ],
                 ),
               ),
             ),
 
-            // 5. Bottom Action Button: "Get Verified"
+            // Submit Button
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
               child: SizedBox(
                 width: double.infinity,
-                height: 54,
+                height: 52,
                 child: ElevatedButton(
-                  onPressed: () {
-                    _controller.completeVerification();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Profile verification submitted successfully!'),
-                        behavior: SnackBarBehavior.floating,
-                        duration: Duration(seconds: 1),
-                      ),
-                    );
-                    Navigator.of(context).pop();
-                  },
+                  onPressed: _isSubmitting ? null : _handleSubmit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF8C1436), // Deep Burgundy
+                    backgroundColor: const Color(0xFF8C1436),
                     elevation: 0,
-                    shadowColor: Colors.transparent,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(28),
+                      borderRadius: BorderRadius.circular(26),
                     ),
                   ),
-                  child: Text(
-                    'Get Verified',
-                    style: GoogleFonts.inter(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
+                  child: _isSubmitting
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : Text(
+                          'Submit for Verification',
+                          style: GoogleFonts.inter(
+                            color: Colors.white,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                 ),
               ),
             ),
 
-            // 6. Footer Tagline: "Real People. Real Intentions."
             Padding(
-              padding: const EdgeInsets.only(bottom: 16, top: 6),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
-                'Real People. Real Intentions.',
+                '100% Confidential & Encrypted',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
-                  fontSize: 12.5,
-                  color: const Color(0xFF64748B),
+                  fontSize: 12,
+                  color: const Color(0xFF94A3B8),
                   fontWeight: FontWeight.w500,
-                  letterSpacing: 0.2,
                 ),
               ),
             ),
@@ -219,74 +691,111 @@ class _VerificationPageState extends State<VerificationPage> {
   Widget _buildVerificationCard({
     required IconData icon,
     required String title,
+    required String subtitle,
     required bool isVerified,
+    required bool isLoading,
     required VoidCallback onTap,
+    String? previewPath,
+    bool isSelfie = false,
   }) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: const Color(0xFFF1E6EA),
-          width: 1.1,
+          color: isVerified ? const Color(0xFFD1FAE5) : const Color(0xFFF1E6EA),
+          width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF4C081B).withValues(alpha: 0.035),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
+            color: const Color(0xFF4C081B).withValues(alpha: 0.025),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
           ),
         ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
+          onTap: isLoading ? null : onTap,
+          borderRadius: BorderRadius.circular(18),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
             child: Row(
               children: [
-                // Soft Pink Icon Badge
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFDE8EF),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    icon,
-                    color: const Color(0xFF8C1436),
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 16),
-
-                // Title
-                Expanded(
-                  child: Text(
-                    title,
-                    style: GoogleFonts.inter(
-                      color: const Color(0xFF0F172A),
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w600,
+                if (previewPath != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox(
+                      width: 46,
+                      height: 46,
+                      child: Image.file(
+                        File(previewPath),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          color: const Color(0xFFF1F5F9),
+                          child: const Icon(Icons.broken_image, size: 20),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: isVerified ? const Color(0xFFECFDF5) : const Color(0xFFFDE8EF),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      icon,
+                      color: isVerified ? const Color(0xFF059669) : const Color(0xFF8C1436),
+                      size: 22,
                     ),
                   ),
+                const SizedBox(width: 14),
+
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: GoogleFonts.inter(
+                          color: const Color(0xFF0F172A),
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: GoogleFonts.inter(
+                          color: isVerified ? const Color(0xFF059669) : const Color(0xFF64748B),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
 
-                // Green Checked Circle Icon
-                if (isVerified)
+                if (isLoading)
+                  const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF8C1436)),
+                  )
+                else if (isVerified)
                   const Icon(
                     Icons.check_circle_rounded,
-                    color: Color(0xFF10B981), // Vibrant Green
+                    color: Color(0xFF10B981),
                     size: 24,
                   )
                 else
-                  const Icon(
-                    Icons.radio_button_unchecked_rounded,
-                    color: Color(0xFFCBD5E1),
-                    size: 24,
+                  Icon(
+                    isSelfie ? Icons.camera_alt_outlined : Icons.add_a_photo_outlined,
+                    color: const Color(0xFF8C1436),
+                    size: 22,
                   ),
               ],
             ),
