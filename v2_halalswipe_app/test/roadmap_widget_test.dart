@@ -22,21 +22,25 @@ void main() {
           home: RoadmapJourneyPage(connectionId: 'ui_test_1'),
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
 
       // Check header
       expect(find.text('Nikah Roadmap'), findsOneWidget);
       expect(find.text('Journey with Amina'), findsOneWidget);
 
-      // Check stages are rendered
+      // Check stages are rendered (or rendered offstage in ListView)
       expect(find.text('Match'), findsOneWidget);
       expect(find.text('Understand'), findsOneWidget);
       expect(find.text('Confirm Intent'), findsOneWidget);
-      expect(find.text('Talk Seriously'), findsOneWidget);
+      expect(find.text('Talk Seriously', skipOffstage: false), findsOneWidget);
 
       // Scroll to reveal later stages in the list
-      await tester.drag(find.byType(ListView), const Offset(0, -300));
-      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.text('Move Toward Nikah'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
 
       expect(find.text('Marriage Checkpoint'), findsOneWidget);
       expect(find.text('Involve Family'), findsOneWidget);

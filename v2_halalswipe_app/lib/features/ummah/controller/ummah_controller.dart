@@ -45,6 +45,22 @@ class UmmahController extends ChangeNotifier {
     'Wali & Family',
   ];
 
+  bool _isDisposed = false;
+  bool get isDisposed => _isDisposed;
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_isDisposed) {
+      super.notifyListeners();
+    }
+  }
+
   UmmahController({NetworkCaller? networkCaller})
       : _networkCaller = networkCaller ?? NetworkCaller() {
     init();
@@ -101,17 +117,22 @@ class UmmahController extends ChangeNotifier {
         },
       );
 
+      if (_isDisposed) return;
+
       if (response.isSuccess && response.data != null) {
         _posts = response.data!;
       } else {
         _postsError = response.message ?? 'Failed to load Ummah discussions';
       }
     } catch (e, stack) {
+      if (_isDisposed) return;
       developer.log('Error fetching Ummah posts: $e', stackTrace: stack);
       _postsError = 'Network error. Please pull down to refresh.';
     } finally {
-      _isLoadingPosts = false;
-      notifyListeners();
+      if (!_isDisposed) {
+        _isLoadingPosts = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -134,17 +155,22 @@ class UmmahController extends ChangeNotifier {
         },
       );
 
+      if (_isDisposed) return;
+
       if (response.isSuccess && response.data != null) {
         _resources = response.data!;
       } else {
         _resourcesError = response.message ?? 'Failed to load Islamic resources';
       }
     } catch (e, stack) {
+      if (_isDisposed) return;
       developer.log('Error fetching resources: $e', stackTrace: stack);
       _resourcesError = 'Could not load resources.';
     } finally {
-      _isLoadingResources = false;
-      notifyListeners();
+      if (!_isDisposed) {
+        _isLoadingResources = false;
+        notifyListeners();
+      }
     }
   }
 

@@ -84,13 +84,33 @@ export class AuthService {
     user.refreshToken = refreshToken;
     await user.save();
 
+    const isProfileCompleted = Boolean(
+      profile && (
+        profile.isCompleted === true ||
+        (profile.wizardStepCompleted && profile.wizardStepCompleted >= 6) ||
+        (profile.completedSteps && profile.completedSteps.length >= 5) ||
+        (profile.photos && profile.photos.length > 0 && profile.gender && profile.profession)
+      )
+    );
+
+    if (profile && isProfileCompleted && !profile.isCompleted) {
+      profile.isCompleted = true;
+      if (!profile.wizardStepCompleted || profile.wizardStepCompleted < 6) {
+        profile.wizardStepCompleted = 6;
+      }
+      await profile.save();
+    }
+
     return {
       user: {
         id: user._id.toString(),
         email: user.email,
         role: user.role,
         isVerified: user.isVerified,
-        hasProfile: Boolean(profile?.isCompleted),
+        hasProfile: isProfileCompleted,
+        isProfileCompleted,
+        wizardStepCompleted: profile?.wizardStepCompleted || (isProfileCompleted ? 6 : 0),
+        verificationStatus: profile?.verificationStatus || 'UNVERIFIED',
       },
       tokens: { accessToken, refreshToken },
     };

@@ -31,6 +31,8 @@ class _ProfileSetupPageState extends State<ProfileSetupPage> {
           AppRoutes.underReview,
           (route) => false,
         );
+      } else if (_controller.completedCount == 6) {
+        Navigator.of(context).pushReplacementNamed(AppRoutes.home);
       }
     });
   }

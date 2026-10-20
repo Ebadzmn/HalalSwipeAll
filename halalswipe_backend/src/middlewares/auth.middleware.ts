@@ -13,7 +13,7 @@ export const authMiddleware = async (
   const authHeader = req.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    throw new UnauthorizedError('Authorization token is required', ErrorCodes.UNAUTHORIZED_ACCESS);
+    return next(new UnauthorizedError('Authorization token is required', ErrorCodes.UNAUTHORIZED_ACCESS));
   }
 
   const token = authHeader.split(' ')[1];

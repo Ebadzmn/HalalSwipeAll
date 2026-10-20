@@ -37,6 +37,14 @@ class _RoadmapJourneyPageState extends State<RoadmapJourneyPage> {
   }
 
   @override
+  void didUpdateWidget(covariant RoadmapJourneyPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.connectionId != widget.connectionId) {
+      _controller.setActiveConnection(widget.connectionId);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _controller,

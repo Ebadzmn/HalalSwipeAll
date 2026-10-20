@@ -19,7 +19,10 @@ class SplashController extends ChangeNotifier {
         final profileRes = await _userRepository.getProfile();
         if (profileRes.isSuccess && profileRes.data != null) {
           final data = profileRes.data!['data'] ?? profileRes.data!;
-          final isCompleted = data['isCompleted'] == true || (data['wizardStepCompleted'] ?? 0) >= 6;
+          final isCompleted = data['isCompleted'] == true ||
+              (data['wizardStepCompleted'] ?? 0) >= 5 ||
+              ((data['completedSteps'] as List?)?.length ?? 0) >= 5 ||
+              ((data['photos'] as List?)?.isNotEmpty == true && data['gender'] != null);
           final verificationStatus = (data['verificationStatus'] as String?)?.toUpperCase() ?? 'UNVERIFIED';
           final rejectionReason = data['rejectionReason'] as String?;
 
@@ -35,12 +38,9 @@ class SplashController extends ChangeNotifier {
                   ),
                 ),
               );
-            } else if (verificationStatus == 'APPROVED' && isCompleted) {
+            } else if (isCompleted) {
               Navigator.of(context).pushReplacementNamed(AppRoutes.home);
-            } else if (!isCompleted) {
-              Navigator.of(context).pushReplacementNamed(AppRoutes.profileSetup);
             } else {
-              // Unverified completed profile -> send to profile setup to submit verification
               Navigator.of(context).pushReplacementNamed(AppRoutes.profileSetup);
             }
           }

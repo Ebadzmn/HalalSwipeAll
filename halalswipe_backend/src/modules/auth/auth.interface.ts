@@ -27,6 +27,9 @@ export interface AuthResult {
     role: Role;
     isVerified: boolean;
     hasProfile: boolean;
+    isProfileCompleted?: boolean;
+    wizardStepCompleted?: number;
+    verificationStatus?: string;
   };
   tokens: AuthTokens;
 }

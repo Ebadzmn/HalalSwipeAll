@@ -66,7 +66,25 @@ class LoginController extends ChangeNotifier {
           await _storageService.saveUserId(userId.toString());
         }
 
-        final bool hasProfile = data['user']?['hasProfile'] == true;
+        final userObj = data['user'] as Map<String, dynamic>?;
+        bool hasProfile = userObj?['hasProfile'] == true ||
+            userObj?['isProfileCompleted'] == true ||
+            (userObj?['wizardStepCompleted'] as num? ?? 0) >= 5;
+
+        // Fetch fresh profile state to accurately check if user already finished setup
+        try {
+          final profileRes = await _userRepository.getProfile();
+          if (profileRes.isSuccess && profileRes.data != null) {
+            final pData = profileRes.data!['data'] ?? profileRes.data!;
+            final isCompleted = pData['isCompleted'] == true ||
+                (pData['wizardStepCompleted'] ?? 0) >= 5 ||
+                ((pData['completedSteps'] as List?)?.length ?? 0) >= 5 ||
+                ((pData['photos'] as List?)?.isNotEmpty == true && pData['gender'] != null);
+            if (isCompleted) {
+              hasProfile = true;
+            }
+          }
+        } catch (_) {}
 
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

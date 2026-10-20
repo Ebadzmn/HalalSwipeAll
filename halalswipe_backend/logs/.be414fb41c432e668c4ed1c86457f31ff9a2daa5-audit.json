@@ -6,11 +6,6 @@
     "auditLog": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\.be414fb41c432e668c4ed1c86457f31ff9a2daa5-audit.json",
     "files": [
         {
-            "date": 1791167706983,
-            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-05.log",
-            "hash": "54053dd81c74b417a8c38c4dc6752f528adc2d046450d1eb7491757aa943f729"
-        },
-        {
             "date": 1791340973255,
             "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-07.log",
             "hash": "8a859b4725bdd7fc67b9cdee85cd1e7cb7969e8635d13a1586c170d06fb86dae"
@@ -29,6 +24,11 @@
             "date": 1792212204578,
             "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-17.log",
             "hash": "0807380c7468e04108c73f1ec8f2f7937456a0f899f41ae8b3bd95b93a80d36b"
+        },
+        {
+            "date": 1792464159891,
+            "name": "C:\\ProjectsOffice\\HALALSWIPEALL\\halalswipe_backend\\logs\\error-2026-10-20.log",
+            "hash": "a67903586225de1e0f6512ebb07d8c13b9ccfb92df51d4c0043edc556f397e8d"
         }
     ],
     "hashType": "sha256"

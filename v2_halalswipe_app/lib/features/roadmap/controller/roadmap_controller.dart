@@ -34,8 +34,13 @@ class RoadmapController extends ChangeNotifier {
       _privateReflections[id] ?? const PrivateUserReflection();
 
   void setActiveConnection(String connectionId) {
+    final hasChanged = _activeConnectionId != connectionId;
     _activeConnectionId = connectionId;
-    notifyListeners();
+    if (hasChanged) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        notifyListeners();
+      });
+    }
     fetchRoadmapProgress(connectionId);
   }
 

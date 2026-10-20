@@ -148,6 +148,7 @@ export class ProfileService {
       rejectionReason: null,
       completedSteps,
       wizardStepCompleted: Math.max(current.wizardStepCompleted, 6),
+      isCompleted: true,
     };
 
     if (data.nidNumber) updatePayload.nidNumber = data.nidNumber;
@@ -186,6 +187,7 @@ export class ProfileService {
       verificationSubmittedAt: new Date(),
       completedSteps,
       wizardStepCompleted: Math.max(current.wizardStepCompleted, 6),
+      isCompleted: true,
     };
 
     if (data.waliRelation) {
