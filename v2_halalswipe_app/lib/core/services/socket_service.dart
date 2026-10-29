@@ -50,11 +50,12 @@ class SocketService {
       _socket = IO.io(
         url,
         IO.OptionBuilder()
-            .setTransports(['websocket', 'polling'])
+            .setTransports(['websocket']) // Use pure WebSocket to avoid Cloudflare HTTP-polling dropouts
             .enableAutoConnect()
             .enableReconnection()
-            .setReconnectionAttempts(10)
-            .setReconnectionDelay(1000)
+            .setReconnectionAttempts(999999) // Auto-reconnect continuously on network/tunnel drops
+            .setReconnectionDelay(2000)
+            .setReconnectionDelayMax(5000)
             .setAuth({'token': token})
             .setExtraHeaders({'Authorization': 'Bearer $token'})
             .build(),

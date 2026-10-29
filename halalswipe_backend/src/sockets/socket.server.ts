@@ -15,6 +15,10 @@ export const initializeSocket = (httpServer: HttpServer): SocketIOServer => {
       methods: ['GET', 'POST'],
       credentials: true,
     },
+    pingInterval: 10000, // 10s keep-alive ping for Cloudflare Tunnel
+    pingTimeout: 10000,  // 10s wait for pong
+    transports: ['websocket', 'polling'],
+    allowUpgrades: true,
   });
 
   // Socket Authentication Middleware

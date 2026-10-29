@@ -3,7 +3,7 @@ class ApiEndpoints {
 
   // Base API Configuration
   static const String baseUrl =
-      'http://10.10.7.39:5000/api/v1'; // For Android Emulator, change to localhost/IP or Prod URL
+      'https://api.ebadzmn.live/api/v1'; // For Android Emulator, change to localhost/IP or Prod URL
 
   // Timeout configurations
   static const Duration connectTimeout = Duration(seconds: 20);
@@ -57,15 +57,17 @@ class ApiEndpoints {
   // Nikah Roadmap Endpoints
   static String roadmap(String matchId) => '/roadmap/$matchId';
   static String roadmapApprove(String matchId) => '/roadmap/$matchId/approve';
-  static String roadmapTopicToggle(String matchId) => '/roadmap/$matchId/topic-toggle';
-  static String roadmapReflection(String matchId) => '/roadmap/$matchId/reflection';
+  static String roadmapTopicToggle(String matchId) =>
+      '/roadmap/$matchId/topic-toggle';
+  static String roadmapReflection(String matchId) =>
+      '/roadmap/$matchId/reflection';
   static String roadmapPause(String matchId) => '/roadmap/$matchId/pause';
   static const String roadmapBarakahSchedule = '/roadmap/barakah-room/schedule';
-  static String roadmapBarakahToken(String meetingId) => '/roadmap/barakah-room/token/$meetingId';
+  static String roadmapBarakahToken(String meetingId) =>
+      '/roadmap/barakah-room/token/$meetingId';
 
   // Azura AI Pre-marital Advisor Endpoints
   static const String azuraAsk = '/azura/ask';
   static const String azuraSessions = '/azura/sessions';
   static String azuraSession(String sessionId) => '/azura/sessions/$sessionId';
 }
-

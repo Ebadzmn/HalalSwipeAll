@@ -21,30 +21,7 @@ import {
   CheckCircle2,
   XCircle,
 } from 'lucide-react';
-import { APP_CONFIG } from '@/lib/constants/config';
-
-// Helper to resolve images (handles local IP from app, relative uploads, or external URLs)
-const getImageUrl = (url?: string, fallback = 'https://images.unsplash.com/photo-1544717305-2782549b5136?w=600&h=400&fit=crop') => {
-  if (!url || typeof url !== 'string' || url.trim() === '') return fallback;
-
-  // Extract base URL of backend (default http://localhost:5000)
-  const backendBase = (APP_CONFIG.apiUrl || 'http://localhost:5000/api/v1').replace(/\/api\/v1\/?$/, '');
-
-  // If path is a local uploads URL with device IP (like http://10.10.7.39:5000/uploads/...)
-  if (url.includes('/uploads/')) {
-    const filename = url.split('/uploads/').pop();
-    if (filename) {
-      return `${backendBase}/uploads/${filename}`;
-    }
-  }
-
-  // If it's a relative path
-  if (url.startsWith('/uploads/')) {
-    return `${backendBase}${url}`;
-  }
-
-  return url;
-};
+import { APP_CONFIG, getImageUrl } from '@/lib/constants/config';
 
 export default function VerificationsPage() {
   const [items, setItems] = useState<any[]>([]);

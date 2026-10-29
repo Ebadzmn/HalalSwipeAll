@@ -4,6 +4,7 @@ import React from 'react';
 import { Card } from '@/components/common/Card';
 import { Button } from '@/components/common/Button';
 import { Settings, Server, Shield, Key } from 'lucide-react';
+import { APP_CONFIG } from '@/lib/constants/config';
 
 export default function SettingsPage() {
   return (
@@ -24,16 +25,27 @@ export default function SettingsPage() {
           <h3 className="font-semibold text-slate-900 dark:text-white">API Configuration</h3>
         </div>
 
-        <div className="space-y-3 text-sm">
+        <div className="space-y-4 text-sm">
           <div>
             <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
-              Backend Endpoint URL
+              Backend Server Base URL
             </label>
             <input
               type="text"
               readOnly
-              value={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1'}
-              className="w-full px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-600 dark:text-slate-300"
+              value={APP_CONFIG.baseUrl}
+              className="w-full px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-600 dark:text-slate-300 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">
+              API Endpoint URL (v1)
+            </label>
+            <input
+              type="text"
+              readOnly
+              value={APP_CONFIG.apiUrl}
+              className="w-full px-3.5 py-2 text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-600 dark:text-slate-300 font-mono"
             />
           </div>
         </div>
