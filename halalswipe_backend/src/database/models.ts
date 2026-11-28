@@ -562,15 +562,29 @@ const UmmahResourceSchema = new Schema<IUmmahResource>(
 UmmahResourceSchema.index({ isPublished: 1, orderIndex: 1 });
 
 // ================= SAFETY & MODERATION MODELS =================
+export interface ISafetyReportSnapshot {
+  postTitle?: string;
+  postContent?: string;
+  postCategory?: string;
+  commentContent?: string;
+  reportedName?: string;
+  reportedEmail?: string;
+  isAnonymous?: boolean;
+}
+
 export interface ISafetyReport extends Document {
   reporterId: mongoose.Types.ObjectId;
   reportedId?: mongoose.Types.ObjectId;
   targetType?: 'USER' | 'POST' | 'COMMENT';
   targetPostId?: mongoose.Types.ObjectId;
   targetCommentId?: mongoose.Types.ObjectId;
+  targetSnapshot?: ISafetyReportSnapshot;
   reason: string;
   description?: string;
   status: string;
+  reviewedBy?: mongoose.Types.ObjectId;
+  reviewedAt?: Date;
+  actionTaken?: string;
   createdAt: Date;
 }
 
@@ -581,9 +595,21 @@ const SafetyReportSchema = new Schema<ISafetyReport>(
     targetType: { type: String, enum: ['USER', 'POST', 'COMMENT'], default: 'USER' },
     targetPostId: { type: Schema.Types.ObjectId, ref: 'UmmahPost' },
     targetCommentId: { type: Schema.Types.ObjectId, ref: 'UmmahComment' },
+    targetSnapshot: {
+      postTitle: { type: String },
+      postContent: { type: String },
+      postCategory: { type: String },
+      commentContent: { type: String },
+      reportedName: { type: String },
+      reportedEmail: { type: String },
+      isAnonymous: { type: Boolean },
+    },
     reason: { type: String, required: true },
     description: { type: String },
     status: { type: String, default: 'PENDING' },
+    reviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    reviewedAt: { type: Date },
+    actionTaken: { type: String },
   },
   { timestamps: true },
 );

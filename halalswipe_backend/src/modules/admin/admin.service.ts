@@ -187,7 +187,7 @@ export class AdminService {
   async getReports(status?: string) {
     const query: any = {};
     if (status) query.status = status;
-    return SafetyReport.find(query)
+    const reports = await SafetyReport.find(query)
       .populate('reporterId', 'email role')
       .populate('reportedId', 'email role')
       .populate({
@@ -202,10 +202,46 @@ export class AdminService {
       })
       .sort({ createdAt: -1 })
       .lean();
+
+    // Enrich reporter and reported users with their Profile fullName
+    const userIds = new Set<string>();
+    for (const r of reports as any[]) {
+      if (r.reporterId?._id) userIds.add(r.reporterId._id.toString());
+      if (r.reportedId?._id) userIds.add(r.reportedId._id.toString());
+      if (r.targetPostId?.userId?._id) userIds.add(r.targetPostId.userId._id.toString());
+      if (r.targetCommentId?.userId?._id) userIds.add(r.targetCommentId.userId._id.toString());
+    }
+
+    const profiles =
+      userIds.size > 0
+        ? await Profile.find({ userId: { $in: Array.from(userIds) } })
+            .select('userId fullName')
+            .lean()
+        : [];
+    const nameMap = new Map(profiles.map((p) => [p.userId.toString(), p.fullName]));
+
+    return reports.map((r: any) => {
+      if (r.reporterId?._id) {
+        r.reporterId.fullName = nameMap.get(r.reporterId._id.toString());
+      }
+      if (r.reportedId?._id) {
+        r.reportedId.fullName = nameMap.get(r.reportedId._id.toString());
+      }
+      if (r.targetPostId?.userId?._id) {
+        r.targetPostId.userId.fullName = nameMap.get(r.targetPostId.userId._id.toString());
+      }
+      if (r.targetCommentId?.userId?._id) {
+        r.targetCommentId.userId.fullName = nameMap.get(r.targetCommentId.userId._id.toString());
+      }
+      return r;
+    });
   }
 
-  async resolveReport(reportId: string, status: string) {
-    return SafetyReport.findByIdAndUpdate(reportId, { status }, { new: true });
+  async resolveReport(reportId: string, status: string, adminId?: string, actionTaken?: string) {
+    const update: any = { status, reviewedAt: new Date() };
+    if (adminId) update.reviewedBy = adminId;
+    if (actionTaken) update.actionTaken = actionTaken;
+    return SafetyReport.findByIdAndUpdate(reportId, update, { new: true });
   }
 
   async deletePostAdmin(postId: string) {
@@ -217,10 +253,31 @@ export class AdminService {
     await Promise.all([
       UmmahPost.findByIdAndDelete(postId),
       UmmahComment.deleteMany({ postId }),
-      SafetyReport.updateMany({ targetPostId: postId }, { status: 'RESOLVED' }),
+      SafetyReport.updateMany(
+        { targetPostId: postId },
+        { status: 'RESOLVED', actionTaken: 'POST_DELETED', reviewedAt: new Date() },
+      ),
     ]);
 
     return { message: 'Discussion post and all associated comments deleted successfully' };
+  }
+
+  async deleteCommentAdmin(commentId: string) {
+    const comment = await UmmahComment.findById(commentId);
+    if (!comment) {
+      throw new NotFoundError('Comment not found');
+    }
+
+    await Promise.all([
+      UmmahComment.findByIdAndDelete(commentId),
+      UmmahPost.findByIdAndUpdate(comment.postId, { $inc: { commentsCount: -1 } }),
+      SafetyReport.updateMany(
+        { targetCommentId: commentId },
+        { status: 'RESOLVED', actionTaken: 'COMMENT_DELETED', reviewedAt: new Date() },
+      ),
+    ]);
+
+    return { message: 'Comment deleted successfully' };
   }
 
   async deleteUser(adminId: string, targetUserId: string) {

@@ -23,7 +23,8 @@ router.delete('/users/:id', asyncHandler(AdminController.deleteUser));
 router.get('/reports', asyncHandler(AdminController.getReports));
 router.patch('/reports/:id', asyncHandler(AdminController.resolveReport));
 
-// Posts moderation
+// Posts & comments moderation
 router.delete('/posts/:id', asyncHandler(AdminController.deletePost));
+router.delete('/comments/:id', asyncHandler(AdminController.deleteComment));
 
 export const adminRoutes = router;

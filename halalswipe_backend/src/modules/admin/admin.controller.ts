@@ -47,8 +47,13 @@ export class AdminController {
 
   static resolveReport = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
     const { id } = req.params;
-    const { status } = req.body;
-    const report = await adminService.resolveReport(id, status || 'RESOLVED');
+    const { status, actionTaken } = req.body;
+    const report = await adminService.resolveReport(
+      id,
+      status || 'RESOLVED',
+      req.user?.id,
+      actionTaken,
+    );
     ResponseBuilder.success(res, report, 'Report status updated');
   };
 
@@ -62,5 +67,11 @@ export class AdminController {
     const { id } = req.params;
     const result = await adminService.deletePostAdmin(id);
     ResponseBuilder.success(res, result, 'Post deleted successfully');
+  };
+
+  static deleteComment = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const { id } = req.params;
+    const result = await adminService.deleteCommentAdmin(id);
+    ResponseBuilder.success(res, result, 'Comment deleted successfully');
   };
 }

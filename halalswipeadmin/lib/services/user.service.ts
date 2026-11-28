@@ -82,4 +82,9 @@ export const userService = {
     const res = await apiClient.delete(`/admin/posts/${postId}`);
     return res.data?.data || res.data;
   },
+
+  async deleteComment(commentId: string): Promise<any> {
+    const res = await apiClient.delete(`/admin/comments/${commentId}`);
+    return res.data?.data || res.data;
+  },
 };

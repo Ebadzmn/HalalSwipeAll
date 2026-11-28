@@ -1,0 +1,25 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 14
+    },
+    "auditLog": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/.7023472e7412e243973b5d3296b6b855fc72d050-audit.json",
+    "files": [
+        {
+            "date": 1795660700154,
+            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/combined-2026-11-26.log",
+            "hash": "9dcc4232d883921eee274ee3338c46a7de6eceb9b869379efa044de5e754819b"
+        },
+        {
+            "date": 1795768671867,
+            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/combined-2026-11-27.log",
+            "hash": "3b564006cc856ecdc6bcd8070d3ab5561bfa812d312023e20d5e9a7b0119f8b0"
+        },
+        {
+            "date": 1795834382240,
+            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/combined-2026-11-28.log",
+            "hash": "76269af8e28b8588d37572e927b0f199cb33d2a22b50a863af571815d994d0bb"
+        }
+    ],
+    "hashType": "sha256"
+}

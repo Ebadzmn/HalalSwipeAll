@@ -26,7 +26,7 @@ export default function ReportsPage() {
 
   // Modal Confirmations
   const [targetToDelete, setTargetToDelete] = useState<{
-    type: 'POST' | 'USER';
+    type: 'POST' | 'COMMENT' | 'USER';
     id: string;
     name: string;
     reportId?: string;
@@ -78,7 +78,6 @@ export default function ReportsPage() {
     try {
       if (targetToDelete.type === 'POST') {
         await userService.deletePost(targetToDelete.id);
-        // Mark related report as resolved locally
         if (targetToDelete.reportId) {
           setReports((prev) =>
             statusFilter === 'ALL'
@@ -89,6 +88,19 @@ export default function ReportsPage() {
         setNotification({
           type: 'success',
           message: 'Discussion post has been permanently removed.',
+        });
+      } else if (targetToDelete.type === 'COMMENT') {
+        await userService.deleteComment(targetToDelete.id);
+        if (targetToDelete.reportId) {
+          setReports((prev) =>
+            statusFilter === 'ALL'
+              ? prev.map((r) => (r._id === targetToDelete.reportId ? { ...r, status: 'RESOLVED', targetCommentId: null } : r))
+              : prev.filter((r) => r._id !== targetToDelete.reportId)
+          );
+        }
+        setNotification({
+          type: 'success',
+          message: 'Comment has been permanently removed.',
         });
       } else {
         await userService.deleteUser(targetToDelete.id);
@@ -158,9 +170,30 @@ export default function ReportsPage() {
       ) : (
         <div className="space-y-4">
           {reports.map((report) => {
-            const hasPost = Boolean(report.targetPostId);
-            const reportedUser = report.reportedId || report.targetPostId?.userId;
-            const reporterEmail = report.reporterId?.email || 'Anonymous / Unknown';
+            const snapshot = report.targetSnapshot;
+            const livePost = report.targetPostId;
+            const liveComment = report.targetCommentId;
+            const hasPost = Boolean(livePost || snapshot?.postTitle || snapshot?.postContent);
+            const hasComment = Boolean(liveComment || snapshot?.commentContent);
+
+            const reportedUser = report.reportedId || liveComment?.userId || livePost?.userId;
+            const reportedDisplay = reportedUser?.fullName
+              ? `${reportedUser.fullName} (${reportedUser.email})`
+              : reportedUser?.email ||
+                (snapshot?.reportedName && snapshot?.reportedEmail
+                  ? `${snapshot.reportedName} (${snapshot.reportedEmail})`
+                  : snapshot?.reportedEmail || snapshot?.reportedName || 'Account Removed');
+
+            const reporterDisplay = report.reporterId?.fullName
+              ? `${report.reporterId.fullName} (${report.reporterId.email})`
+              : report.reporterId?.email || 'Anonymous / Unknown';
+
+            const targetBadgeLabel =
+              report.targetType === 'COMMENT' || hasComment
+                ? 'Comment Report'
+                : report.targetType === 'POST' || hasPost
+                  ? 'Post Report'
+                  : 'User Flag';
 
             return (
               <Card
@@ -170,8 +203,8 @@ export default function ReportsPage() {
                 {/* Header status bar */}
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Badge variant={report.targetType === 'POST' ? 'info' : 'danger'}>
-                      {report.targetType === 'POST' ? 'Post Report' : 'User Flag'}
+                    <Badge variant={report.targetType === 'POST' || report.targetType === 'COMMENT' ? 'info' : 'danger'}>
+                      {targetBadgeLabel}
                     </Badge>
                     <span className="text-xs text-slate-400 flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
@@ -189,14 +222,14 @@ export default function ReportsPage() {
                     <span className="text-slate-400 block font-medium">Reported By:</span>
                     <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 mt-0.5">
                       <User className="w-3.5 h-3.5 text-slate-400" />
-                      {reporterEmail}
+                      {reporterDisplay}
                     </span>
                   </div>
                   <div>
                     <span className="text-slate-400 block font-medium">Reported User / Author:</span>
                     <span className="font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1.5 mt-0.5">
                       <User className="w-3.5 h-3.5 text-rose-400" />
-                      {reportedUser?.email || 'Deleted / Not Found'}
+                      {reportedDisplay}
                     </span>
                   </div>
                 </div>
@@ -216,33 +249,69 @@ export default function ReportsPage() {
                   )}
                 </div>
 
-                {/* Target Post Preview Card (If reported content is a Post) */}
+                {/* Target Comment Preview Card */}
+                {hasComment && (
+                  <div className="p-3.5 rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/40 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-semibold text-rose-900 dark:text-rose-300">
+                      <span className="flex items-center gap-1.5">
+                        <MessageSquare className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                        Reported Comment Content:
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {(liveComment?.isAnonymous || snapshot?.isAnonymous) && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-rose-200/60 dark:bg-rose-900/50 text-rose-800 dark:text-rose-200">
+                            Posted Anonymously
+                          </span>
+                        )}
+                        {!liveComment && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            Removed • Snapshot
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+                      {liveComment?.content || snapshot?.commentContent}
+                    </p>
+                  </div>
+                )}
+
+                {/* Target Post Preview Card (If reported content is a Post or Comment parent) */}
                 {hasPost && (
                   <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40 space-y-2">
                     <div className="flex items-center justify-between text-xs font-semibold text-amber-900 dark:text-amber-300">
                       <span className="flex items-center gap-1.5">
                         <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        Reported Discussion Post Content:
+                        {hasComment ? 'Parent Discussion Post:' : 'Reported Discussion Post Content:'}
                       </span>
-                      <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-200/50 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300">
-                        {report.targetPostId.category || 'General'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-200/50 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300">
+                          {livePost?.category || snapshot?.postCategory || 'General'}
+                        </span>
+                        {!livePost && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            Removed • Snapshot
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <h5 className="text-sm font-bold text-slate-900 dark:text-white">
-                      {report.targetPostId.title}
+                      {livePost?.title || snapshot?.postTitle}
                     </h5>
                     <p className="text-xs text-slate-700 dark:text-slate-300 line-clamp-3 leading-relaxed">
-                      {report.targetPostId.content}
+                      {livePost?.content || snapshot?.postContent}
                     </p>
 
-                    <div className="flex items-center gap-4 text-[11px] text-slate-500 pt-1">
-                      <span>Likes: {report.targetPostId.likesCount || 0}</span>
-                      <span>Comments: {report.targetPostId.commentsCount || 0}</span>
-                      {report.targetPostId.isAnonymous && (
-                        <span className="text-rose-500 font-semibold">(Posted Anonymously)</span>
-                      )}
-                    </div>
+                    {livePost && (
+                      <div className="flex items-center gap-4 text-[11px] text-slate-500 pt-1">
+                        <span>Likes: {livePost.likesCount || 0}</span>
+                        <span>Comments: {livePost.commentsCount || 0}</span>
+                        {livePost.isAnonymous && (
+                          <span className="text-rose-500 font-semibold">(Posted Anonymously)</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -271,16 +340,35 @@ export default function ReportsPage() {
                   </div>
 
                   <div className="flex items-center gap-2">
+                    {/* Delete Comment Action */}
+                    {liveComment?._id && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() =>
+                          setTargetToDelete({
+                            type: 'COMMENT',
+                            id: liveComment._id,
+                            name: liveComment.content?.slice(0, 60) || 'Comment',
+                            reportId: report._id,
+                          })
+                        }
+                        className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Delete Comment
+                      </Button>
+                    )}
+
                     {/* Delete Post Action */}
-                    {hasPost && (
+                    {livePost?._id && (
                       <Button
                         size="sm"
                         variant="danger"
                         onClick={() =>
                           setTargetToDelete({
                             type: 'POST',
-                            id: report.targetPostId._id,
-                            name: report.targetPostId.title,
+                            id: livePost._id,
+                            name: livePost.title,
                             reportId: report._id,
                           })
                         }
@@ -316,11 +404,17 @@ export default function ReportsPage() {
         </div>
       )}
 
-      {/* Confirmation Modal for Delete Post / Delete User */}
+      {/* Confirmation Modal for Delete Post / Delete Comment / Delete User */}
       <Modal
         isOpen={!!targetToDelete}
         onClose={() => !isProcessing && setTargetToDelete(null)}
-        title={targetToDelete?.type === 'POST' ? 'Delete Reported Discussion Post' : 'Delete Offending User'}
+        title={
+          targetToDelete?.type === 'POST'
+            ? 'Delete Reported Discussion Post'
+            : targetToDelete?.type === 'COMMENT'
+              ? 'Delete Reported Comment'
+              : 'Delete Offending User'
+        }
         maxWidth="md"
       >
         {targetToDelete && (
@@ -336,7 +430,9 @@ export default function ReportsPage() {
                 <p className="text-xs text-rose-700/90 dark:text-rose-300/80 leading-relaxed">
                   {targetToDelete.type === 'POST'
                     ? 'This will immediately and permanently erase this discussion post and all user replies attached to it.'
-                    : `This will permanently delete the user account (${targetToDelete.name}), deleting all their profiles, matches, messages, and posts.`}
+                    : targetToDelete.type === 'COMMENT'
+                      ? 'This will immediately and permanently remove this comment from the discussion.'
+                      : `This will permanently delete the user account (${targetToDelete.name}), deleting all their profiles, matches, messages, and posts.`}
                 </p>
               </div>
             </div>
@@ -365,7 +461,11 @@ export default function ReportsPage() {
                 className="gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                {targetToDelete.type === 'POST' ? 'Yes, Delete Post' : 'Yes, Delete User'}
+                {targetToDelete.type === 'POST'
+                  ? 'Yes, Delete Post'
+                  : targetToDelete.type === 'COMMENT'
+                    ? 'Yes, Delete Comment'
+                    : 'Yes, Delete User'}
               </Button>
             </div>
           </div>
