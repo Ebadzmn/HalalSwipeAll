@@ -4,8 +4,11 @@ import { UmmahPost, UmmahResource } from '../types';
 export const ummahService = {
   async getPosts(status?: string): Promise<UmmahPost[]> {
     try {
-      const res = await apiClient.get('/admin/ummah/posts', { params: { status } });
-      return res.data?.data || res.data || [];
+      const res = await apiClient.get('/admin/ummah/posts', {
+        params: status ? { status } : undefined,
+      });
+      const list = res.data?.data || res.data || [];
+      return Array.isArray(list) ? list : [];
     } catch {
       return [];
     }
@@ -19,7 +22,10 @@ export const ummahService = {
   async getResources(): Promise<UmmahResource[]> {
     try {
       const res = await apiClient.get('/ummah/resources');
-      return res.data?.data || res.data || [];
+      const list = res.data?.data || res.data || [];
+      return Array.isArray(list)
+        ? list.map((r: any) => ({ ...r, _id: r._id || r.id }))
+        : [];
     } catch {
       return [];
     }
@@ -27,7 +33,8 @@ export const ummahService = {
 
   async createResource(data: Partial<UmmahResource>): Promise<UmmahResource> {
     const res = await apiClient.post('/admin/ummah/resources', data);
-    return res.data?.data || res.data;
+    const created = res.data?.data || res.data;
+    return { ...created, _id: created._id || created.id };
   },
 
   async deleteResource(id: string): Promise<any> {

@@ -16,7 +16,7 @@ export const registerSchema = z.object({
         message: 'Invalid date format (use YYYY-MM-DD)',
       })
       .optional(),
-    role: z.enum(['USER', 'WALI', 'MODERATOR', 'ADMIN']).optional(),
+    role: z.enum(['USER', 'WALI']).optional(),
   }),
 });
 

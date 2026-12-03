@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
-import { Match, RoadmapProgress, BarakahMeeting, RoadmapStage, ITopicDetail } from '../../database/models';
+import { Match, Profile, RoadmapProgress, BarakahMeeting, RoadmapStage, ITopicDetail } from '../../database/models';
 import { NotFoundError } from '../../common/errors/not-found.error';
 import { BadRequestError } from '../../common/errors/bad-request.error';
+import { ForbiddenError } from '../../common/errors/forbidden.error';
 import { RoadmapDetails, Stage4TopicKey, TopicProgressDetail, StageHistoryItem } from './roadmap.interface';
 import { getIO } from '../../sockets/socket.server';
 
@@ -51,12 +52,25 @@ const STAGE_NAME_MAP: Record<string, RoadmapStage> = {
 };
 
 export class RoadmapService {
-  async getRoadmapProgress(userId: string, matchId: string): Promise<RoadmapDetails> {
+  private async getAuthorizedMatch(userId: string, matchId: string) {
     const match = await Match.findById(matchId);
 
     if (!match || (match.user1Id.toString() !== userId && match.user2Id.toString() !== userId)) {
       throw new NotFoundError('Match not found or unauthorized');
     }
+
+    const profiles = await Profile.find({ userId: { $in: [match.user1Id, match.user2Id] } })
+      .select('userId gender')
+      .lean();
+    if (profiles.length < 2 || profiles[0].gender === profiles[1].gender) {
+      throw new ForbiddenError('Same-gender roadmap journeys are not permitted');
+    }
+
+    return match;
+  }
+
+  async getRoadmapProgress(userId: string, matchId: string): Promise<RoadmapDetails> {
+    const match = await this.getAuthorizedMatch(userId, matchId);
 
     const [progressList, meetings] = await Promise.all([
       RoadmapProgress.find({ matchId }),
@@ -217,11 +231,7 @@ export class RoadmapService {
   }
 
   async approveStage(userId: string, matchId: string, stageInput: string, notes?: string, timeline?: string) {
-    const match = await Match.findById(matchId);
-
-    if (!match || (match.user1Id.toString() !== userId && match.user2Id.toString() !== userId)) {
-      throw new NotFoundError('Match not found or unauthorized');
-    }
+    const match = await this.getAuthorizedMatch(userId, matchId);
 
     const stageKey = STAGE_NAME_MAP[stageInput] || (stageInput as RoadmapStage);
     const isUser1 = match.user1Id.toString() === userId;
@@ -303,11 +313,7 @@ export class RoadmapService {
   }
 
   async toggleTopic(userId: string, matchId: string, topic: Stage4TopicKey, statusInput?: 'PENDING' | 'DISCUSSING' | 'AGREED', notes?: string) {
-    const match = await Match.findById(matchId);
-
-    if (!match || (match.user1Id.toString() !== userId && match.user2Id.toString() !== userId)) {
-      throw new NotFoundError('Match not found or unauthorized');
-    }
+    const match = await this.getAuthorizedMatch(userId, matchId);
 
     const isUser1 = match.user1Id.toString() === userId;
     const partnerId = isUser1 ? match.user2Id.toString() : match.user1Id.toString();
@@ -400,11 +406,7 @@ export class RoadmapService {
       notes?: string;
     },
   ) {
-    const match = await Match.findById(matchId);
-
-    if (!match || (match.user1Id.toString() !== userId && match.user2Id.toString() !== userId)) {
-      throw new NotFoundError('Match not found or unauthorized');
-    }
+    const match = await this.getAuthorizedMatch(userId, matchId);
 
     // Target current stage progress
     let progress = await RoadmapProgress.findOne({ matchId, stage: match.currentStage });
@@ -450,11 +452,7 @@ export class RoadmapService {
   }
 
   async pauseRoadmap(userId: string, matchId: string, reason?: string) {
-    const match = await Match.findById(matchId);
-
-    if (!match || (match.user1Id.toString() !== userId && match.user2Id.toString() !== userId)) {
-      throw new NotFoundError('Match not found or unauthorized');
-    }
+    const match = await this.getAuthorizedMatch(userId, matchId);
 
     const isUser1 = match.user1Id.toString() === userId;
     const partnerId = isUser1 ? match.user2Id.toString() : match.user1Id.toString();

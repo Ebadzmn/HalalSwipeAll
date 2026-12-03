@@ -10,6 +10,7 @@ import '../../messages/data/chat_repository.dart';
 import '../../messages/data/matching_repository.dart';
 import '../../messages/page/audio_call_page.dart';
 import '../../messages/page/messages_page.dart';
+import '../../profile_setup/controller/profile_setup_controller.dart';
 
 class ProfileDetailPage extends StatefulWidget {
   final MatchProfile profile;
@@ -54,7 +55,16 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
     );
   }
 
+  bool _isSameGenderTarget() {
+    final targetGender = widget.profile.gender.toUpperCase();
+    if (targetGender.isEmpty) return false;
+    final setupGender = ProfileSetupController().gender.toUpperCase();
+    final myGender = (setupGender == 'BROTHER' || setupGender == 'MALE') ? 'MALE' : 'FEMALE';
+    return targetGender == myGender;
+  }
+
   void _openChatWithProfile() {
+    if (_isSameGenderTarget()) return;
     final item = _getConversationItem();
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -64,6 +74,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 
   void _startAudioCallWithProfile() {
+    if (_isSameGenderTarget()) return;
     final item = _getConversationItem();
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -74,6 +85,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
 
   Future<void> _handleSwipeAction(String action) async {
     if (_isActionLoading) return;
+    if (action == 'LIKE' && _isSameGenderTarget()) return;
     setState(() => _isActionLoading = true);
 
     try {

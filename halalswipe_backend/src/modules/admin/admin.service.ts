@@ -18,11 +18,24 @@ import { ForbiddenError } from '../../common/errors/forbidden.error';
 import mongoose from 'mongoose';
 
 import { NotificationService } from '../notifications/notification.service';
+import { calculateAge, formatProfileLocation } from '../../common/utils/profile-fields';
 
 const notifService = new NotificationService();
 
 export class AdminService {
+  private async getExcludedRoleUserIds(): Promise<mongoose.Types.ObjectId[]> {
+    const nonStandardUsers = await User.find({
+      role: { $in: ['ADMIN', 'MODERATOR', 'WALI'] },
+    })
+      .select('_id')
+      .lean();
+    return nonStandardUsers.map((u) => u._id as mongoose.Types.ObjectId);
+  }
+
   async getDashboardStats() {
+    const excludedIds = await this.getExcludedRoleUserIds();
+    const profileScope = excludedIds.length > 0 ? { userId: { $nin: excludedIds } } : {};
+
     const [
       totalUsers,
       maleUsers,
@@ -33,12 +46,13 @@ export class AdminService {
       todaySignups,
     ] = await Promise.all([
       User.countDocuments({ role: 'USER' }),
-      Profile.countDocuments({ gender: 'MALE' }),
-      Profile.countDocuments({ gender: 'FEMALE' }),
+      Profile.countDocuments({ ...profileScope, gender: 'MALE' }),
+      Profile.countDocuments({ ...profileScope, gender: 'FEMALE' }),
       Match.countDocuments({ status: 'ACTIVE' }),
-      Profile.countDocuments({ verificationStatus: 'PENDING_REVIEW' }),
+      Profile.countDocuments({ ...profileScope, verificationStatus: 'PENDING_REVIEW' }),
       SafetyReport.countDocuments({ status: 'PENDING' }),
       User.countDocuments({
+        role: 'USER',
         createdAt: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) },
       }),
     ]);
@@ -55,7 +69,8 @@ export class AdminService {
   }
 
   async getPendingVerifications(status?: string) {
-    const query: any = {};
+    const excludedIds = await this.getExcludedRoleUserIds();
+    const query: any = excludedIds.length > 0 ? { userId: { $nin: excludedIds } } : {};
     if (status && status !== 'ALL') {
       query.verificationStatus = status;
     } else if (!status) {
@@ -78,9 +93,13 @@ export class AdminService {
       fullName: p.fullName,
       gender: p.gender,
       dateOfBirth: p.dateOfBirth,
+      age: calculateAge(p.dateOfBirth),
       city: p.city,
       country: p.country,
+      location: formatProfileLocation(p),
       photos: p.photos,
+      idDocumentType: p.idDocumentType || 'DRIVERS_LICENSE',
+      idIssuingCountry: p.idIssuingCountry || 'US',
       nidNumber: p.nidNumber,
       nidFrontImage: p.nidFrontImage,
       nidBackImage: p.nidBackImage,
@@ -151,7 +170,8 @@ export class AdminService {
     const limit = Number(params.limit) || 20;
     const skip = (page - 1) * limit;
 
-    const query: any = {};
+    const excludedIds = await this.getExcludedRoleUserIds();
+    const query: any = excludedIds.length > 0 ? { userId: { $nin: excludedIds } } : {};
     if (params.gender && params.gender !== 'ALL') {
       query.gender = params.gender;
     }
@@ -178,7 +198,11 @@ export class AdminService {
       role: p.userId?.role,
       isVerified: p.userId?.isVerified,
       createdAt: p.createdAt,
-      profile: p,
+      profile: {
+        ...p,
+        age: calculateAge(p.dateOfBirth),
+        location: formatProfileLocation(p) || p.location,
+      },
     }));
 
     return { users: formatted, total };
@@ -278,6 +302,83 @@ export class AdminService {
     ]);
 
     return { message: 'Comment deleted successfully' };
+  }
+
+  async getUmmahPosts(status?: string) {
+    const query: any = {};
+    if (status && status !== 'ALL') {
+      query.status = status;
+    } else {
+      query.status = { $ne: 'DELETED' };
+    }
+
+    const posts = await UmmahPost.find(query)
+      .populate('userId', 'email role')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    const userIds = Array.from(
+      new Set(
+        posts
+          .map((p: any) => p.userId?._id?.toString())
+          .filter(Boolean)
+      )
+    );
+    const profiles =
+      userIds.length > 0
+        ? await Profile.find({ userId: { $in: userIds } })
+            .select('userId fullName')
+            .lean()
+        : [];
+    const nameMap = new Map(profiles.map((p) => [p.userId.toString(), p.fullName]));
+
+    return posts.map((p: any) => {
+      const uid = p.userId?._id?.toString();
+      return {
+        ...p,
+        userId: p.userId
+          ? {
+              ...p.userId,
+              fullName: uid ? nameMap.get(uid) : undefined,
+            }
+          : p.userId,
+      };
+    });
+  }
+
+  async createUmmahResource(data: {
+    title: string;
+    category: string;
+    readTime?: string;
+    content: string;
+    author?: string;
+    isPublished?: boolean;
+  }) {
+    const baseSlug = (data.title || 'guide')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')
+      .slice(0, 60);
+    const slug = `${baseSlug || 'guide'}-${Date.now().toString(36)}`;
+
+    return UmmahResource.create({
+      title: data.title,
+      slug,
+      category: data.category || 'Halal Marriage',
+      readTime: data.readTime || '5 min read',
+      content: data.content,
+      author: data.author || 'HalalSwipe Editorial',
+      isPublished: data.isPublished !== false,
+    });
+  }
+
+  async deleteUmmahResource(resourceId: string) {
+    const deleted = await UmmahResource.findByIdAndDelete(resourceId);
+    if (!deleted) {
+      throw new NotFoundError('Resource guide not found');
+    }
+    return { message: 'Resource guide deleted successfully' };
   }
 
   async deleteUser(adminId: string, targetUserId: string) {

@@ -4,6 +4,7 @@ import '../../../core/services/service_locator.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../routes/app_routes.dart';
 import '../../profile/data/user_repository.dart';
+import '../../profile_setup/controller/profile_setup_controller.dart';
 import '../../profile_setup/sub_steps/verification_page.dart';
 
 class UnderReviewPage extends StatefulWidget {
@@ -83,7 +84,8 @@ class _UnderReviewPageState extends State<UnderReviewPage> {
   }
 
   Future<void> _handleLogout() async {
-    await _storageService.removeToken();
+    await _storageService.clearSession();
+    ProfileSetupController().reset();
     if (mounted) {
       Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.welcome, (route) => false);
     }
@@ -182,7 +184,7 @@ class _UnderReviewPageState extends State<UnderReviewPage> {
                         Text(
                           isRejected
                               ? 'Our moderation team was unable to approve your submitted documents.'
-                              : 'Your NID & live selfie have been securely received. To maintain an authentic and halal space, every profile is manually inspected before activation.',
+                              : 'Your government-issued ID & live selfie have been securely received. To maintain an authentic and halal space, every profile is manually inspected before activation.',
                           textAlign: TextAlign.center,
                           style: GoogleFonts.inter(
                             fontSize: 14.5,

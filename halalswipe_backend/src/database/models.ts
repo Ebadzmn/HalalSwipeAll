@@ -107,6 +107,8 @@ export interface IProfile extends Document {
 
   isSelfieVerified: boolean;
   verificationStatus: VerificationStatus;
+  idDocumentType?: 'DRIVERS_LICENSE' | 'PASSPORT' | 'STATE_ID';
+  idIssuingCountry?: string;
   nidNumber?: string;
   nidFrontImage?: string;
   nidBackImage?: string;
@@ -206,6 +208,12 @@ const ProfileSchema = new Schema<IProfile>(
       enum: ['UNVERIFIED', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'],
       default: 'UNVERIFIED',
     },
+    idDocumentType: {
+      type: String,
+      enum: ['DRIVERS_LICENSE', 'PASSPORT', 'STATE_ID'],
+      default: 'DRIVERS_LICENSE',
+    },
+    idIssuingCountry: { type: String, default: 'US' },
     nidNumber: { type: String },
     nidFrontImage: { type: String },
     nidBackImage: { type: String },

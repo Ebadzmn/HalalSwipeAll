@@ -3,10 +3,12 @@ import '../../../core/services/service_locator.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../routes/app_routes.dart';
 import '../../messages/data/matching_repository.dart';
+import '../../profile_setup/controller/profile_setup_controller.dart';
 
 class MatchProfile {
   final String id;
   final String userId;
+  final String gender;
   final String name;
   final int age;
   final String city;
@@ -37,6 +39,7 @@ class MatchProfile {
   const MatchProfile({
     required this.id,
     required this.userId,
+    this.gender = '',
     required this.name,
     required this.age,
     required this.city,
@@ -96,9 +99,9 @@ class MatchProfile {
       uId = json['_id']?.toString() ?? json['id']?.toString() ?? '';
     }
 
-    // Calculate age from dateOfBirth
-    int calculatedAge = 25;
-    if (json['dateOfBirth'] != null) {
+    // Use backend-computed age if provided, otherwise calculate from dateOfBirth
+    int calculatedAge = (json['age'] is num) ? (json['age'] as num).toInt() : 0;
+    if (calculatedAge <= 0 && json['dateOfBirth'] != null) {
       try {
         final dob = DateTime.parse(json['dateOfBirth'].toString());
         final now = DateTime.now();
@@ -109,14 +112,51 @@ class MatchProfile {
       } catch (_) {}
     }
 
+    String cleanLocPart(dynamic val) {
+      final s = val?.toString().trim() ?? '';
+      return (s.isEmpty || s.toLowerCase() == 'not set') ? '' : s;
+    }
+
+    String parsedCity = cleanLocPart(json['city']);
+    String parsedState = cleanLocPart(json['country']);
+    final String rawLocation = cleanLocPart(json['location']);
+    if (parsedCity.isEmpty && rawLocation.isNotEmpty) {
+      final parts = rawLocation.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+      if (parts.isNotEmpty) parsedCity = parts.first;
+      if (parsedState.isEmpty && parts.length > 1) {
+        parsedState = parts.sublist(1).join(', ');
+      }
+    }
+
+    bool isRemotePhotoUrl(String val) {
+      final t = val.trim();
+      return t.startsWith('http://') || t.startsWith('https://') || t.startsWith('/uploads/');
+    }
+
     final List photosList = json['photos'] is List ? json['photos'] : [];
-    final String g = json['gender']?.toString().toUpperCase() ?? 'FEMALE';
-    final String defaultAvatar = (g == 'MALE' || g == 'BROTHER')
+    final List<String> validRemotePhotos = photosList
+        .map((e) => e?.toString().trim() ?? '')
+        .where(isRemotePhotoUrl)
+        .toList();
+    final String selfieFallback = json['liveSelfieImage']?.toString().trim() ?? '';
+    final String rawGender = json['gender']?.toString().toUpperCase() ?? '';
+    final String normalizedGender =
+        (rawGender == 'MALE' || rawGender == 'BROTHER')
+            ? 'MALE'
+            : (rawGender == 'FEMALE' || rawGender == 'SISTER')
+                ? 'FEMALE'
+                : '';
+    final String g = normalizedGender.isNotEmpty ? normalizedGender : 'FEMALE';
+    final String defaultAvatar = (g == 'MALE')
         ? 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=800&auto=format&fit=crop'
         : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=800&auto=format&fit=crop';
-    final String photo = (photosList.isNotEmpty && photosList.first.toString().trim().isNotEmpty)
-        ? photosList.first.toString()
-        : defaultAvatar;
+    final String photo = validRemotePhotos.isNotEmpty
+        ? validRemotePhotos.first
+        : (isRemotePhotoUrl(selfieFallback)
+            ? selfieFallback
+            : (photosList.isNotEmpty && photosList.first.toString().trim().isNotEmpty)
+                ? photosList.first.toString()
+                : defaultAvatar);
 
     final List<String> interestsList = json['interests'] is List
         ? (json['interests'] as List).map((e) => e.toString()).toList()
@@ -133,10 +173,11 @@ class MatchProfile {
     return MatchProfile(
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       userId: uId,
-      name: json['fullName']?.toString() ?? 'Muslim Sister',
+      gender: normalizedGender,
+      name: json['fullName']?.toString() ?? (g == 'MALE' ? 'Muslim Brother' : 'Muslim Sister'),
       age: calculatedAge > 0 ? calculatedAge : 24,
-      city: json['city']?.toString() ?? 'London',
-      state: json['country']?.toString() ?? 'UK',
+      city: parsedCity,
+      state: parsedState,
       profession: json['profession']?.toString() ?? 'Professional',
       education: json['educationLevel']?.toString() ?? 'University Graduate',
       matchPercentage: (json['compatibilityScore'] is num)
@@ -235,6 +276,8 @@ class HomeController extends ChangeNotifier {
     notifyListeners();
 
     try {
+      await ProfileSetupController().ensureProfileLoaded();
+
       final res = await _matchingRepo.getFeed(
         page: 1,
         limit: 20,
@@ -252,8 +295,13 @@ class HomeController extends ChangeNotifier {
         final data = res.data!['data'] ?? res.data!;
         final List feedList = data['feed'] ?? [];
 
+        final setupGender = ProfileSetupController().gender.toUpperCase();
+        final isCurrentUserMale = setupGender == 'BROTHER' || setupGender == 'MALE';
+        final expectedOppositeGender = isCurrentUserMale ? 'FEMALE' : 'MALE';
+
         _profiles = feedList
             .map((item) => MatchProfile.fromJson(Map<String, dynamic>.from(item)))
+            .where((p) => p.gender.isEmpty || p.gender == expectedOppositeGender)
             .toList();
         _currentIndex = 0;
       } else {
@@ -301,6 +349,12 @@ class HomeController extends ChangeNotifier {
       _currentIndex++;
       notifyListeners();
 
+      final setupGender = ProfileSetupController().gender.toUpperCase();
+      final myGender = (setupGender == 'BROTHER' || setupGender == 'MALE') ? 'MALE' : 'FEMALE';
+      if (profile.gender.isNotEmpty && profile.gender == myGender) {
+        return false;
+      }
+
       try {
         final res = await _matchingRepo.swipe(
           targetUserId: profile.userId.isNotEmpty ? profile.userId : profile.id,
@@ -335,7 +389,8 @@ class HomeController extends ChangeNotifier {
   }
 
   Future<void> logout(BuildContext context) async {
-    await _storageService.removeToken();
+    await _storageService.clearSession();
+    ProfileSetupController().reset();
     if (context.mounted) {
       Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
     }

@@ -3,6 +3,8 @@ import '../../../../core/services/service_locator.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../routes/app_routes.dart';
 import '../../../profile/data/user_repository.dart';
+import '../../../profile_setup/controller/profile_setup_controller.dart';
+import '../../../verification_gatekeeper/page/under_review_page.dart';
 
 class LoginController extends ChangeNotifier {
   final StorageService _storageService = ServiceLocator.storageService;
@@ -55,27 +57,54 @@ class LoginController extends ChangeNotifier {
 
       if (response.isSuccess && response.data != null) {
         final data = response.data!['data'] ?? response.data!;
+        final userObj = data['user'] as Map<String, dynamic>?;
+        final String role = (userObj?['role']?.toString() ?? 'USER').toUpperCase();
+
+        if (role == 'ADMIN' || role == 'MODERATOR') {
+          _errorMessage = 'Admin accounts must sign in on the HalalSwipe Admin Web Dashboard.';
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(_errorMessage!),
+                behavior: SnackBarBehavior.floating,
+                backgroundColor: const Color(0xFF8C1436),
+              ),
+            );
+          }
+          return;
+        }
+
+        await _storageService.clearSession();
+        ProfileSetupController().reset();
+
         final token = data['tokens']?['accessToken'] ?? data['token'];
-        
         if (token != null) {
           await _storageService.saveToken(token.toString());
         }
 
-        final userId = data['user']?['id'] ?? data['user']?['_id'];
+        final userId = userObj?['id'] ?? userObj?['_id'];
         if (userId != null) {
           await _storageService.saveUserId(userId.toString());
         }
 
-        final userObj = data['user'] as Map<String, dynamic>?;
         bool hasProfile = userObj?['hasProfile'] == true ||
             userObj?['isProfileCompleted'] == true ||
             (userObj?['wizardStepCompleted'] as num? ?? 0) >= 5;
+        String verificationStatus =
+            (userObj?['verificationStatus']?.toString() ?? 'UNVERIFIED').toUpperCase();
+        String? rejectionReason;
 
-        // Fetch fresh profile state to accurately check if user already finished setup
+        // Fetch fresh profile state to initialize gender/profile and verify onboarding status
         try {
           final profileRes = await _userRepository.getProfile();
           if (profileRes.isSuccess && profileRes.data != null) {
             final pData = profileRes.data!['data'] ?? profileRes.data!;
+            if (pData is Map) {
+              ProfileSetupController().applyProfileJson(Map<String, dynamic>.from(pData));
+            }
+            verificationStatus =
+                (pData['verificationStatus']?.toString() ?? verificationStatus).toUpperCase();
+            rejectionReason = pData['rejectionReason']?.toString();
             final isCompleted = pData['isCompleted'] == true ||
                 (pData['wizardStepCompleted'] ?? 0) >= 5 ||
                 ((pData['completedSteps'] as List?)?.length ?? 0) >= 5 ||
@@ -95,8 +124,19 @@ class LoginController extends ChangeNotifier {
             ),
           );
 
-          // Route to Home discovery if profile is complete, otherwise resume onboarding
-          if (hasProfile) {
+          if (verificationStatus == 'PENDING_REVIEW') {
+            Navigator.of(context).pushReplacementNamed(AppRoutes.underReview);
+          } else if (verificationStatus == 'REJECTED') {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute(
+                builder: (_) => UnderReviewPage(
+                  isRejected: true,
+                  rejectionReason:
+                      rejectionReason ?? 'Please re-upload clear verification documents.',
+                ),
+              ),
+            );
+          } else if (hasProfile) {
             Navigator.of(context).pushReplacementNamed(AppRoutes.home);
           } else {
             Navigator.of(context).pushReplacementNamed(AppRoutes.profileSetup);

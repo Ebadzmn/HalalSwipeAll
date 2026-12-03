@@ -21,28 +21,32 @@ export class AuthService {
 
     const passwordHash = await PasswordUtil.hash(data.password);
 
+    const safeRole = data.role === 'WALI' ? 'WALI' : 'USER';
+
     const user = await User.create({
       email: data.email.toLowerCase(),
       phoneNumber: data.phoneNumber,
       passwordHash,
-      role: data.role || 'USER',
+      role: safeRole,
     });
 
-    let gender: 'MALE' | 'FEMALE' = 'MALE';
-    if (data.gender) {
-      gender = (data.gender === 'Sister' || data.gender === 'FEMALE') ? 'FEMALE' : 'MALE';
+    if (safeRole === 'USER') {
+      let gender: 'MALE' | 'FEMALE' = 'MALE';
+      if (data.gender) {
+        gender = (data.gender === 'Sister' || data.gender === 'FEMALE') ? 'FEMALE' : 'MALE';
+      }
+
+      await Profile.create({
+        userId: user._id,
+        fullName: data.fullName,
+        gender,
+        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : new Date('2000-01-01'),
+        city: 'Not Set',
+        country: 'Not Set',
+        wizardStepCompleted: 0,
+        isCompleted: false,
+      });
     }
-
-    await Profile.create({
-      userId: user._id,
-      fullName: data.fullName,
-      gender,
-      dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : new Date('2000-01-01'),
-      city: 'Not Set',
-      country: 'Not Set',
-      wizardStepCompleted: 0,
-      isCompleted: false,
-    });
 
     const tokenPayload = { id: user._id.toString(), email: user.email, role: user.role };
     const accessToken = JwtUtil.generateAccessToken(tokenPayload);

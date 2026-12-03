@@ -3,6 +3,7 @@ import '../../../core/services/service_locator.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../routes/app_routes.dart';
 import '../../profile/data/user_repository.dart';
+import '../../profile_setup/controller/profile_setup_controller.dart';
 import '../../verification_gatekeeper/page/under_review_page.dart';
 
 class SplashController extends ChangeNotifier {
@@ -19,6 +20,9 @@ class SplashController extends ChangeNotifier {
         final profileRes = await _userRepository.getProfile();
         if (profileRes.isSuccess && profileRes.data != null) {
           final data = profileRes.data!['data'] ?? profileRes.data!;
+          if (data is Map) {
+            ProfileSetupController().applyProfileJson(Map<String, dynamic>.from(data));
+          }
           final isCompleted = data['isCompleted'] == true ||
               (data['wizardStepCompleted'] ?? 0) >= 5 ||
               ((data['completedSteps'] as List?)?.length ?? 0) >= 5 ||
@@ -45,9 +49,10 @@ class SplashController extends ChangeNotifier {
             }
           }
           return;
-        } else if (profileRes.statusCode == 401) {
-          // Token expired or invalid
-          await _storageService.removeToken();
+        } else if (profileRes.statusCode == 401 || profileRes.statusCode == 404) {
+          // Token expired, invalid, or non-member account
+          await _storageService.clearSession();
+          ProfileSetupController().reset();
           if (context.mounted) {
             Navigator.of(context).pushReplacementNamed(AppRoutes.login);
           }

@@ -1,6 +1,7 @@
 import { Profile, Swipe, Match, UserBlock, User } from '../../database/models';
 import { MatchingAlgorithm } from './matching.algorithm';
 import { NotFoundError } from '../../common/errors/not-found.error';
+import { calculateAge, formatProfileLocation, resolveDisplayPhotos } from '../../common/utils/profile-fields';
 import mongoose from 'mongoose';
 
 export interface FeedFilters {
@@ -142,6 +143,17 @@ export class MatchingService {
       let distanceMiles: number | undefined;
       let distanceText = '';
 
+      const formattedLocation = formatProfileLocation(candidate);
+      const locationParts = formattedLocation.split(',').map((s) => s.trim()).filter(Boolean);
+      const cleanCity =
+        candidate.city && candidate.city !== 'Not Set'
+          ? candidate.city
+          : locationParts[0] || '';
+      const cleanCountry =
+        candidate.country && candidate.country !== 'Not Set'
+          ? candidate.country
+          : locationParts.slice(1).join(', ') || '';
+
       if (hasUserCoords && hasCandCoords) {
         distanceKm = MatchingAlgorithm.calculateHaversineDistanceKm(userLat!, userLon!, candLat!, candLon!);
         distanceMiles = Math.round((distanceKm * 0.621371) * 10) / 10;
@@ -155,11 +167,7 @@ export class MatchingService {
         }
       } else {
         // Fallback text if GPS coords are missing
-        if (candidate.city && candidate.city !== 'Not Set') {
-          distanceText = `${candidate.city}${candidate.country && candidate.country !== 'Not Set' ? ', ' + candidate.country : ''}`;
-        } else {
-          distanceText = 'Location shared on match';
-        }
+        distanceText = formattedLocation || 'Location shared on match';
       }
 
       if (candidate.relocationWillingness === 'INTERNATIONAL') {
@@ -170,8 +178,15 @@ export class MatchingService {
       const baseScore = MatchingAlgorithm.calculateCompatibility(userProfile, candidate as any, distanceKm);
       const compatibilityScore = isLiker ? Math.max(baseScore, 92) : baseScore;
 
+      const displayPhotos = resolveDisplayPhotos(candidate.photos, candidate.liveSelfieImage);
+
       return {
         ...candidate,
+        photos: displayPhotos,
+        age: calculateAge(candidate.dateOfBirth),
+        city: cleanCity,
+        country: cleanCountry,
+        location: formattedLocation || candidate.location,
         distanceKm,
         distanceMiles,
         distanceText,
@@ -212,31 +227,45 @@ export class MatchingService {
   }
 
   async getLikesReceived(userId: string) {
+    const myProfile = await Profile.findOne({ userId }).select('gender').lean();
+    if (!myProfile) {
+      return { total: 0, likes: [] };
+    }
+    const oppositeGender = myProfile.gender === 'MALE' ? 'FEMALE' : 'MALE';
+
     const incomingLikes = await Swipe.find({
       swipedId: userId,
       action: { $in: ['LIKE', 'SUPERLIKE'] },
     }).sort({ createdAt: -1 });
 
-    // Exclude users already swiped back by current user
-    const mySwipes = await Swipe.find({ swiperId: userId }).select('swipedId');
+    // Exclude users already swiped back by current user and non-standard roles (ADMIN, etc.)
+    const [mySwipes, nonStandardUsers] = await Promise.all([
+      Swipe.find({ swiperId: userId }).select('swipedId'),
+      User.find({ role: { $in: ['ADMIN', 'MODERATOR', 'WALI'] } }).select('_id'),
+    ]);
     const mySwipedIds = new Set(mySwipes.map((s) => s.swipedId.toString()));
+    const nonStandardIds = new Set(nonStandardUsers.map((u) => u._id.toString()));
 
     const pendingLikers: any[] = [];
 
     for (const like of incomingLikes) {
       const likerId = like.swiperId.toString();
-      if (mySwipedIds.has(likerId)) continue; // Already matched or passed
+      if (mySwipedIds.has(likerId) || nonStandardIds.has(likerId)) continue; // Already matched/passed or non-dating account
 
       const likerProfile = await Profile.findOne({ userId: like.swiperId });
-      if (!likerProfile) continue;
+      if (!likerProfile || likerProfile.gender !== oppositeGender) continue;
+
+      const likerPhotos = resolveDisplayPhotos(likerProfile.photos, likerProfile.liveSelfieImage);
 
       pendingLikers.push({
         userId: likerId,
         name: likerProfile.fullName,
-        avatarUrl: likerProfile.photos?.[0] || (likerProfile.gender === 'MALE'
+        age: calculateAge(likerProfile.dateOfBirth),
+        avatarUrl: likerPhotos[0] || (likerProfile.gender === 'MALE'
           ? 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500'
           : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500'),
-        city: likerProfile.city,
+        city: likerProfile.city && likerProfile.city !== 'Not Set' ? likerProfile.city : formatProfileLocation(likerProfile),
+        location: formatProfileLocation(likerProfile),
         gender: likerProfile.gender,
         profession: likerProfile.profession,
         likedAt: like.createdAt,
@@ -252,6 +281,21 @@ export class MatchingService {
 
   async handleSwipe(swiperId: string, swipedId: string, action: 'PASS' | 'LIKE' | 'SUPERLIKE') {
     if (swiperId === swipedId) {
+      return {
+        actionRecorded: false,
+        isMatch: false,
+        match: null,
+      };
+    }
+
+    // Hardcoded Islamic opposite-gender enforcement on the server:
+    // Male users can only swipe/match with Female users, and vice versa.
+    const [p1, p2] = await Promise.all([
+      Profile.findOne({ userId: swiperId }),
+      Profile.findOne({ userId: swipedId }),
+    ]);
+
+    if (!p1 || !p2 || p1.gender === p2.gender) {
       return {
         actionRecorded: false,
         isMatch: false,
@@ -280,9 +324,7 @@ export class MatchingService {
       if (mutualSwipe) {
         isMatch = true;
 
-        const p1 = await Profile.findOne({ userId: swiperId });
-        const p2 = await Profile.findOne({ userId: swipedId });
-        const score = p1 && p2 ? MatchingAlgorithm.calculateCompatibility(p1, p2) : 75;
+        const score = MatchingAlgorithm.calculateCompatibility(p1, p2);
 
         const u1 = swiperId < swipedId ? swiperId : swipedId;
         const u2 = swiperId < swipedId ? swipedId : swiperId;
@@ -310,6 +352,8 @@ export class MatchingService {
 
   async getMatchesAndConversations(userId: string) {
     const userObjectId = new mongoose.Types.ObjectId(userId);
+    const myProfile = await Profile.findOne({ userId }).select('gender').lean();
+    const expectedOppositeGender = myProfile ? (myProfile.gender === 'MALE' ? 'FEMALE' : 'MALE') : null;
 
     // Clean up any legacy corrupted self-matches if present
     await Match.deleteMany({
@@ -336,6 +380,9 @@ export class MatchingService {
       }
       const partnerProfile = await Profile.findOne({ userId: partnerId });
       if (!partnerProfile) continue;
+      if (expectedOppositeGender && partnerProfile.gender !== expectedOppositeGender) {
+        continue;
+      }
 
       // Find the most recent message in this match
       const lastMsg = await mongoose.model('Message').findOne({ matchId: match._id }).sort({ createdAt: -1 });
@@ -345,10 +392,13 @@ export class MatchingService {
         isRead: false,
       });
 
+      const partnerPhotos = resolveDisplayPhotos(partnerProfile.photos, partnerProfile.liveSelfieImage);
       const partnerData = {
         id: partnerId.toString(),
         name: partnerProfile.fullName,
-        avatarUrl: partnerProfile.photos?.[0] || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500',
+        avatarUrl: partnerPhotos[0] || (partnerProfile.gender === 'MALE'
+          ? 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500'
+          : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500'),
         city: partnerProfile.city,
         gender: partnerProfile.gender,
         isOnline: false,

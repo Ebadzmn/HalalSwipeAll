@@ -4,6 +4,7 @@ import 'package:google_fonts/google_fonts.dart';
 import '../../../core/utils/safe_image.dart';
 import '../../../routes/app_routes.dart';
 import '../../roadmap/controller/roadmap_controller.dart';
+import '../../profile_setup/controller/profile_setup_controller.dart';
 import '../controller/home_controller.dart';
 
 class ItsAMatchDialog extends StatefulWidget {
@@ -155,8 +156,19 @@ class _ItsAMatchDialogState extends State<ItsAMatchDialog>
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final userAvatarUrl =
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80';
+    final setupController = ProfileSetupController();
+    final matchedGender = widget.profile.gender.toUpperCase();
+    final setupGender = setupController.gender.toUpperCase();
+    final bool isCurrentUserMale = matchedGender == 'FEMALE'
+        ? true
+        : matchedGender == 'MALE'
+            ? false
+            : (setupGender == 'BROTHER' || setupGender == 'MALE');
+    final userAvatarUrl = setupController.photos.isNotEmpty
+        ? setupController.photos.first
+        : (isCurrentUserMale
+            ? 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80'
+            : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80');
 
     return Scaffold(
       backgroundColor: const Color(0xFFFCF7F7), // Soft blush warm canvas
@@ -269,7 +281,7 @@ class _ItsAMatchDialogState extends State<ItsAMatchDialog>
                                   left: 0 + _leftAvatarSlide.value,
                                   child: _buildAvatar(
                                     imageUrl: userAvatarUrl,
-                                    isMale: true,
+                                    isMale: isCurrentUserMale,
                                   ),
                                 ),
 
@@ -278,7 +290,7 @@ class _ItsAMatchDialogState extends State<ItsAMatchDialog>
                                   right: 0 - _rightAvatarSlide.value,
                                   child: _buildAvatar(
                                     imageUrl: widget.profile.imageUrl,
-                                    isMale: false,
+                                    isMale: !isCurrentUserMale,
                                   ),
                                 ),
 

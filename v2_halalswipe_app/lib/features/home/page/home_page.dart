@@ -23,7 +23,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late final HomeController _controller;
-  String _selectedLocation = 'New York';
+  String _selectedLocation = 'New York, NY';
   int _selectedFilterIndex = 0;
 
   final List<String> _quickFilters = const [
@@ -693,12 +693,12 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               const SizedBox(height: 14),
-              _buildLocationTile('New York', _selectedLocation == 'New York'),
+              _buildLocationTile('New York, NY', _selectedLocation == 'New York, NY'),
               _buildLocationTile('Seattle, WA', _selectedLocation == 'Seattle, WA'),
               _buildLocationTile('Chicago, IL', _selectedLocation == 'Chicago, IL'),
               _buildLocationTile('Dallas, TX', _selectedLocation == 'Dallas, TX'),
+              _buildLocationTile('Houston, TX', _selectedLocation == 'Houston, TX'),
               _buildLocationTile('London, UK', _selectedLocation == 'London, UK'),
-              _buildLocationTile('Dhaka, Bangladesh', _selectedLocation == 'Dhaka, Bangladesh'),
             ],
           ),
         );

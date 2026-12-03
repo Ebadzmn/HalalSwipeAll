@@ -28,6 +28,92 @@ class _VerificationPageState extends State<VerificationPage> {
   final ImagePicker _picker = ImagePicker();
 
   final TextEditingController _nidNumberController = TextEditingController();
+  String _selectedDocType = 'DRIVERS_LICENSE'; // 'DRIVERS_LICENSE' | 'PASSPORT' | 'STATE_ID'
+  String? _idErrorText;
+
+  static const List<String> _dummyWords = [
+    'TEST',
+    'FAKE',
+    'DUMMY',
+    'SAMPLE',
+    'NONE',
+    'NULL',
+    'ADMIN',
+    'QWERTY',
+    'ASDF',
+  ];
+
+  bool get _isPassport => _selectedDocType == 'PASSPORT';
+
+  String get _docDisplayLabel {
+    switch (_selectedDocType) {
+      case 'PASSPORT':
+        return 'Passport';
+      case 'STATE_ID':
+        return 'State ID';
+      default:
+        return "US Driver's License";
+    }
+  }
+
+  String get _idHintText {
+    switch (_selectedDocType) {
+      case 'PASSPORT':
+        return 'Enter Passport Number (e.g. A12345678)';
+      case 'STATE_ID':
+        return 'Enter State ID Number (e.g. S1234567)';
+      default:
+        return "Enter Driver's License Number (e.g. D1234567)";
+    }
+  }
+
+  String? _validateIdNumber(String raw) {
+    final normalized = raw.trim().toUpperCase();
+    if (normalized.isEmpty) {
+      return 'Please enter your $_docDisplayLabel number.';
+    }
+    final compact = normalized.replaceAll(RegExp(r'[\s-]'), '');
+
+    if (_isPassport) {
+      if (!RegExp(r'^[A-Z0-9]{6,9}$').hasMatch(compact)) {
+        return 'Passport number must be 6–9 letters/numbers (e.g. A12345678).';
+      }
+    } else {
+      if (!RegExp(r'^[A-Z0-9-]{6,16}$').hasMatch(normalized) ||
+          compact.length < 6 ||
+          compact.length > 16) {
+        return '$_docDisplayLabel number must be 6–16 alphanumeric characters.';
+      }
+    }
+
+    if (!RegExp(r'\d').hasMatch(compact)) {
+      return 'ID number must include at least one digit.';
+    }
+
+    if (RegExp(r'^(.)\1+$').hasMatch(compact)) {
+      return 'Repeated digits like "333333" are not accepted.';
+    }
+
+    if (compact.split('').toSet().length < 3) {
+      return 'Please enter a real government-issued ID number.';
+    }
+
+    const sequences = [
+      '0123456789',
+      '9876543210',
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+      'ZYXWVUTSRQPONMLKJIHGFEDCBA',
+    ];
+    if (sequences.any((s) => s.contains(compact))) {
+      return 'Sequential placeholder numbers are not accepted.';
+    }
+
+    if (_dummyWords.any((w) => compact.contains(w))) {
+      return 'Placeholder or test ID numbers are not accepted.';
+    }
+
+    return null;
+  }
 
   // Local file paths
   String? _nidFrontPath;
@@ -115,9 +201,11 @@ class _VerificationPageState extends State<VerificationPage> {
             SnackBar(
               content: Text(
                 type == 'front'
-                    ? 'NID front photo uploaded successfully'
+                    ? (_isPassport
+                        ? 'Passport bio page uploaded successfully'
+                        : '$_docDisplayLabel front photo uploaded successfully')
                     : type == 'back'
-                        ? 'NID back photo uploaded successfully'
+                        ? '$_docDisplayLabel back photo uploaded successfully'
                         : 'Live selfie uploaded successfully',
               ),
               backgroundColor: const Color(0xFF10B981),
@@ -279,11 +367,13 @@ class _VerificationPageState extends State<VerificationPage> {
   }
 
   Future<void> _handleSubmit() async {
-    final nid = _nidNumberController.text.trim();
-    if (nid.isEmpty) {
+    final idNum = _nidNumberController.text.trim().toUpperCase();
+    final validationError = _validateIdNumber(idNum);
+    if (validationError != null) {
+      setState(() => _idErrorText = validationError);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter your National ID / Smart Card number'),
+        SnackBar(
+          content: Text(validationError),
           backgroundColor: Colors.orange,
           behavior: SnackBarBehavior.floating,
         ),
@@ -293,8 +383,23 @@ class _VerificationPageState extends State<VerificationPage> {
 
     if (_nidFrontPath == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select or capture your NID front photo'),
+        SnackBar(
+          content: Text(
+            _isPassport
+                ? 'Please select or capture your Passport photo (bio) page'
+                : 'Please select or capture the front of your $_docDisplayLabel',
+          ),
+          backgroundColor: Colors.orange,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    if (!_isPassport && _nidBackPath == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Please select or capture the back of your $_docDisplayLabel'),
           backgroundColor: Colors.orange,
           behavior: SnackBarBehavior.floating,
         ),
@@ -324,8 +429,8 @@ class _VerificationPageState extends State<VerificationPage> {
         }
       }
 
-      String? back = _nidBackUrl;
-      if ((back == null || back.isEmpty) && _nidBackPath != null) {
+      String? back = _isPassport ? null : _nidBackUrl;
+      if (!_isPassport && (back == null || back.isEmpty) && _nidBackPath != null) {
         back = await _ensureUploaded(back, _nidBackPath);
         if (mounted && back != null) {
           setState(() => _nidBackUrl = back);
@@ -343,8 +448,8 @@ class _VerificationPageState extends State<VerificationPage> {
       if (front == null || front.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Could not upload NID front photo. Please tap and choose again.'),
+            SnackBar(
+              content: Text('Could not upload $_docDisplayLabel photo. Please tap and choose again.'),
               backgroundColor: Colors.redAccent,
               behavior: SnackBarBehavior.floating,
             ),
@@ -366,15 +471,24 @@ class _VerificationPageState extends State<VerificationPage> {
         return;
       }
 
-      final res = await _userRepo.submitVerification({
-        'nidNumber': nid,
+      final payload = <String, dynamic>{
+        'idDocumentType': _selectedDocType,
+        'idIssuingCountry': 'US',
+        'idNumber': idNum,
+        'nidNumber': idNum,
+        'idFrontImage': front,
         'nidFrontImage': front,
-        'nidBackImage': back ?? front,
         'liveSelfieImage': selfie,
         'waliName': _controller.waliName,
         'waliRelation': _controller.waliRelation,
         'waliPhone': _controller.waliPhone,
-      });
+      };
+      if (!_isPassport && back != null && back.isNotEmpty) {
+        payload['idBackImage'] = back;
+        payload['nidBackImage'] = back;
+      }
+
+      final res = await _userRepo.submitVerification(payload);
 
       if (res.isSuccess) {
         _controller.completeVerification();
@@ -504,7 +618,7 @@ class _VerificationPageState extends State<VerificationPage> {
                     Text(
                       widget.isRejected
                           ? 'Your previous submission was not approved. Please review the reason below and submit clear, accurate documents.'
-                          : 'Please provide your National ID (NID) and a live selfie. Your profile will be reviewed by admin before entering discovery.',
+                          : "Please provide a valid US Driver's License, Passport, or State ID along with a live selfie. Every profile is verified before entering discovery.",
                       textAlign: TextAlign.center,
                       style: GoogleFonts.inter(
                         fontSize: 13.5,
@@ -556,39 +670,129 @@ class _VerificationPageState extends State<VerificationPage> {
                       const SizedBox(height: 16),
                     ],
 
-                    // NID Number input
+                    // Document Type Selector
+                    Row(
+                      children: [
+                        for (final option in const [
+                          ('DRIVERS_LICENSE', "Driver's License"),
+                          ('PASSPORT', 'Passport'),
+                          ('STATE_ID', 'State ID'),
+                        ])
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 3),
+                              child: GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _selectedDocType = option.$1;
+                                    if (_nidNumberController.text.trim().isNotEmpty) {
+                                      _idErrorText = _validateIdNumber(_nidNumberController.text);
+                                    }
+                                  });
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                                  decoration: BoxDecoration(
+                                    color: _selectedDocType == option.$1
+                                        ? const Color(0xFF7A0F2B)
+                                        : Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: _selectedDocType == option.$1
+                                          ? const Color(0xFF7A0F2B)
+                                          : const Color(0xFFEEDFE2),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    option.$2,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.inter(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: _selectedDocType == option.$1
+                                          ? Colors.white
+                                          : const Color(0xFF475569),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // Government ID Number Input (Alphanumeric)
                     Container(
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFF1E6EA)),
+                        border: Border.all(
+                          color: _idErrorText != null
+                              ? const Color(0xFFE11D48)
+                              : const Color(0xFFF1E6EA),
+                        ),
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                       child: TextField(
                         controller: _nidNumberController,
-                        keyboardType: TextInputType.number,
-                        style: GoogleFonts.inter(fontSize: 14, color: const Color(0xFF0F172A), fontWeight: FontWeight.w600),
+                        keyboardType: TextInputType.text,
+                        textCapitalization: TextCapitalization.characters,
+                        onChanged: (val) {
+                          setState(() {
+                            _idErrorText = val.trim().isEmpty ? null : _validateIdNumber(val);
+                          });
+                        },
+                        style: GoogleFonts.inter(
+                          fontSize: 14,
+                          color: const Color(0xFF0F172A),
+                          fontWeight: FontWeight.w600,
+                        ),
                         decoration: InputDecoration(
                           border: InputBorder.none,
                           icon: const Icon(Icons.credit_card_outlined, color: Color(0xFF8C1436), size: 20),
-                          hintText: 'Enter NID / Smart Card Number',
-                          hintStyle: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF94A3B8)),
+                          hintText: _idHintText,
+                          hintStyle: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF94A3B8)),
                         ),
                       ),
                     ),
+                    if (_idErrorText != null) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            _idErrorText!,
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: const Color(0xFFE11D48),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
 
-                    // 1. NID Front Card
+                    // 1. Document Front / Passport Bio Page Card
                     _buildVerificationCard(
                       icon: Icons.badge_outlined,
-                      title: 'National ID (Front Side)',
+                      title: _isPassport
+                          ? 'Passport Photo Page (Bio Page)'
+                          : '$_docDisplayLabel (Front Side)',
                       subtitle: _isUploadingFront
                           ? 'Uploading document to server...'
                           : (_nidFrontUrl != null
                               ? 'Uploaded and ready ✓'
                               : (_nidFrontPath != null
                                   ? 'Selected (Ready to upload)'
-                                  : 'Tap to capture / upload front side')),
+                                  : (_isPassport
+                                      ? 'Tap to capture / upload passport bio page'
+                                      : 'Tap to capture / upload front side'))),
                       isVerified: _nidFrontUrl != null,
                       isLoading: _isUploadingFront,
                       previewPath: _nidFrontPath,
@@ -596,23 +800,25 @@ class _VerificationPageState extends State<VerificationPage> {
                     ),
                     const SizedBox(height: 12),
 
-                    // 2. NID Back Card
-                    _buildVerificationCard(
-                      icon: Icons.flip_to_back_rounded,
-                      title: 'National ID (Back Side)',
-                      subtitle: _isUploadingBack
-                          ? 'Uploading document to server...'
-                          : (_nidBackUrl != null
-                              ? 'Uploaded and ready ✓'
-                              : (_nidBackPath != null
-                                  ? 'Selected (Ready to upload)'
-                                  : 'Tap to capture / upload back side (Optional)')),
-                      isVerified: _nidBackUrl != null,
-                      isLoading: _isUploadingBack,
-                      previewPath: _nidBackPath,
-                      onTap: () => _showImageSourceSheet(type: 'back'),
-                    ),
-                    const SizedBox(height: 12),
+                    // 2. Document Back Card (Shown for Driver's License & State ID; omitted for Passport)
+                    if (!_isPassport) ...[
+                      _buildVerificationCard(
+                        icon: Icons.flip_to_back_rounded,
+                        title: '$_docDisplayLabel (Back Side)',
+                        subtitle: _isUploadingBack
+                            ? 'Uploading document to server...'
+                            : (_nidBackUrl != null
+                                ? 'Uploaded and ready ✓'
+                                : (_nidBackPath != null
+                                    ? 'Selected (Ready to upload)'
+                                    : 'Tap to capture / upload back side (Required)')),
+                        isVerified: _nidBackUrl != null,
+                        isLoading: _isUploadingBack,
+                        previewPath: _nidBackPath,
+                        onTap: () => _showImageSourceSheet(type: 'back'),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
 
                     // 3. Live Facial Selfie Card
                     _buildVerificationCard(
