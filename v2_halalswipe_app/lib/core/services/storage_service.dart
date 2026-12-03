@@ -61,6 +61,7 @@ class StorageService {
   // Common Storage Keys
   static const String tokenKey = 'user_auth_token';
   static const String userIdKey = 'user_account_id';
+  static const String userGenderKey = 'user_gender_key';
   static const String userDataKey = 'user_data_json';
   static const String themeKey = 'app_theme_mode';
   static const String firstTimeKey = 'is_first_time_launch';
@@ -76,4 +77,14 @@ class StorageService {
 
   Future<void> saveUserId(String id) async => write(userIdKey, id);
   String? getUserId() => read<String>(userIdKey);
+
+  Future<void> saveUserGender(String gender) async => write(userGenderKey, gender);
+  String? getUserGender() => read<String>(userGenderKey);
+
+  Future<void> clearSession() async {
+    await remove(tokenKey);
+    await remove(userIdKey);
+    await remove(userGenderKey);
+    await remove(userDataKey);
+  }
 }

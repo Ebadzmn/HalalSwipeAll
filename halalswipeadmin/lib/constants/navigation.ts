@@ -1,8 +1,8 @@
 import {
-  LayoutDashboard,
+  Home,
   Users,
   ShieldCheck,
-  AlertTriangle,
+  ShieldAlert,
   BookOpen,
   Settings,
 } from 'lucide-react';
@@ -11,38 +11,50 @@ export interface NavItem {
   title: string;
   href: string;
   icon: any;
-  badgeCount?: number;
+  section: 'workspace' | 'community' | 'system';
+  countKey?: 'pendingVerifications' | 'pendingReports';
+  tag?: { label: string; tone: 'mint' | 'blue' };
 }
 
 export const NAV_ITEMS: NavItem[] = [
   {
-    title: 'Overview',
+    title: 'Dashboard',
     href: '/',
-    icon: LayoutDashboard,
-  },
-  {
-    title: 'Users',
-    href: '/users',
-    icon: Users,
+    icon: Home,
+    section: 'workspace',
   },
   {
     title: 'Verifications',
     href: '/verifications',
     icon: ShieldCheck,
+    section: 'workspace',
+    countKey: 'pendingVerifications',
+    tag: { label: 'ID', tone: 'mint' },
   },
   {
     title: 'Safety Reports',
     href: '/reports',
-    icon: AlertTriangle,
+    icon: ShieldAlert,
+    section: 'workspace',
+    countKey: 'pendingReports',
   },
   {
-    title: 'Ummah Community',
+    title: 'Members & Wali',
+    href: '/users',
+    icon: Users,
+    section: 'community',
+  },
+  {
+    title: 'Ummah Hub',
     href: '/ummah',
     icon: BookOpen,
+    section: 'community',
+    tag: { label: 'LIVE', tone: 'blue' },
   },
   {
     title: 'Settings',
     href: '/settings',
     icon: Settings,
+    section: 'system',
   },
 ];

@@ -19,6 +19,11 @@
             "date": 1795834382240,
             "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/combined-2026-11-28.log",
             "hash": "76269af8e28b8588d37572e927b0f199cb33d2a22b50a863af571815d994d0bb"
+        },
+        {
+            "date": 1796007901814,
+            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/combined-2026-11-30.log",
+            "hash": "34dea8ba40cfef950a90285959b73707c0672b14e937d711963f47189ae817fb"
         }
     ],
     "hashType": "sha256"

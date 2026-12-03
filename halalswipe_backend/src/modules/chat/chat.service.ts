@@ -1,9 +1,35 @@
-import { Match, Message } from '../../database/models';
+import { Match, Message, Profile, User } from '../../database/models';
 import { NotFoundError } from '../../common/errors/not-found.error';
+import { BadRequestError } from '../../common/errors/bad-request.error';
+import { ForbiddenError } from '../../common/errors/forbidden.error';
 import { getIO } from '../../sockets/socket.server';
 import mongoose from 'mongoose';
 
 export class ChatService {
+  /**
+   * Ensures both participants are regular members ('USER') of opposite genders ('MALE' <-> 'FEMALE').
+   */
+  private async assertValidOppositeGenderPair(userAId: string, userBId: string): Promise<void> {
+    if (userAId === userBId) {
+      throw new BadRequestError('Cannot start a match conversation with yourself');
+    }
+
+    const [users, profiles] = await Promise.all([
+      User.find({ _id: { $in: [userAId, userBId] } }).select('_id role').lean(),
+      Profile.find({ userId: { $in: [userAId, userBId] } }).select('userId gender').lean(),
+    ]);
+
+    if (users.length !== 2 || users.some((u) => u.role !== 'USER')) {
+      throw new ForbiddenError('Matches and conversations are restricted to verified member accounts');
+    }
+
+    const pA = profiles.find((p) => p.userId.toString() === userAId);
+    const pB = profiles.find((p) => p.userId.toString() === userBId);
+    if (!pA || !pB || pA.gender === pB.gender) {
+      throw new ForbiddenError('Same-gender matching or messaging is not permitted');
+    }
+  }
+
   /**
    * Helper to find or resolve a Match document whether given a Match ObjectId or partner userId
    */
@@ -12,6 +38,10 @@ export class ChatService {
     if (mongoose.Types.ObjectId.isValid(matchIdOrPartnerId)) {
       const match = await Match.findById(matchIdOrPartnerId);
       if (match && (match.user1Id.toString() === userId || match.user2Id.toString() === userId)) {
+        await this.assertValidOppositeGenderPair(
+          match.user1Id.toString(),
+          match.user2Id.toString(),
+        );
         return match;
       }
     }
@@ -25,7 +55,9 @@ export class ChatService {
       }
     }
 
-    if (mongoose.Types.ObjectId.isValid(partnerId)) {
+    if (mongoose.Types.ObjectId.isValid(partnerId) && partnerId !== userId) {
+      await this.assertValidOppositeGenderPair(userId, partnerId);
+
       const existingMatch = await Match.findOne({
         $or: [
           { user1Id: userId, user2Id: partnerId },

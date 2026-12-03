@@ -1,10 +1,18 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Card } from '@/components/common/Card';
-import { Button } from '@/components/common/Button';
-import { Badge } from '@/components/common/Badge';
-import { Modal } from '@/components/common/Modal';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { userService } from '@/lib/services/user.service';
 import {
   AlertTriangle,
@@ -14,17 +22,17 @@ import {
   FileText,
   Clock,
   User,
-  ExternalLink,
   MessageSquare,
-  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 
 export default function ReportsPage() {
   const [reports, setReports] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [statusFilter, setStatusFilter] = useState<'PENDING' | 'RESOLVED' | 'DISMISSED' | 'ALL'>('PENDING');
+  const [statusFilter, setStatusFilter] = useState<'PENDING' | 'RESOLVED' | 'DISMISSED' | 'ALL'>(
+    'PENDING'
+  );
 
-  // Modal Confirmations
   const [targetToDelete, setTargetToDelete] = useState<{
     type: 'POST' | 'COMMENT' | 'USER';
     id: string;
@@ -32,7 +40,10 @@ export default function ReportsPage() {
     reportId?: string;
   } | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [notification, setNotification] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [notification, setNotification] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const fetchReports = async () => {
     setLoading(true);
@@ -81,7 +92,11 @@ export default function ReportsPage() {
         if (targetToDelete.reportId) {
           setReports((prev) =>
             statusFilter === 'ALL'
-              ? prev.map((r) => (r._id === targetToDelete.reportId ? { ...r, status: 'RESOLVED', targetPostId: null } : r))
+              ? prev.map((r) =>
+                  r._id === targetToDelete.reportId
+                    ? { ...r, status: 'RESOLVED', targetPostId: null }
+                    : r
+                )
               : prev.filter((r) => r._id !== targetToDelete.reportId)
           );
         }
@@ -94,7 +109,11 @@ export default function ReportsPage() {
         if (targetToDelete.reportId) {
           setReports((prev) =>
             statusFilter === 'ALL'
-              ? prev.map((r) => (r._id === targetToDelete.reportId ? { ...r, status: 'RESOLVED', targetCommentId: null } : r))
+              ? prev.map((r) =>
+                  r._id === targetToDelete.reportId
+                    ? { ...r, status: 'RESOLVED', targetCommentId: null }
+                    : r
+                )
               : prev.filter((r) => r._id !== targetToDelete.reportId)
           );
         }
@@ -107,7 +126,7 @@ export default function ReportsPage() {
         setReports((prev) => prev.filter((r) => r.reportedId?._id !== targetToDelete.id));
         setNotification({
           type: 'success',
-          message: `User account "${targetToDelete.name}" and all data permanently deleted.`,
+          message: `Account "${targetToDelete.name}" and associated records permanently removed.`,
         });
       }
       setTargetToDelete(null);
@@ -115,7 +134,7 @@ export default function ReportsPage() {
     } catch (err: any) {
       setNotification({
         type: 'error',
-        message: err.response?.data?.message || err.message || 'Operation failed',
+        message: err.response?.data?.message || err.message || 'Moderation action failed',
       });
       setTimeout(() => setNotification(null), 4000);
     } finally {
@@ -125,45 +144,49 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5">
-            <ShieldAlert className="w-6 h-6 text-rose-500" />
-            Safety & Moderation Reports
+          <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
+            Trust & Safety Moderation
+          </div>
+          <h1 className="font-display text-[26px] leading-[1.2] font-semibold tracking-[-0.02em] text-foreground mt-1">
+            Safety Reports
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Review community flags for discussion posts, offensive comments, or abusive profiles.
+          <p className="text-sm text-muted-foreground mt-1">
+            Review flagged members, forum posts, and comments with preserved evidence snapshots.
           </p>
         </div>
 
-        {/* Filter */}
-        <div className="flex items-center gap-2">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="px-3.5 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-slate-100 font-medium"
-          >
-            <option value="PENDING">Pending Reports</option>
-            <option value="RESOLVED">Resolved Reports</option>
-            <option value="DISMISSED">Dismissed Reports</option>
-            <option value="ALL">All Reports</option>
-          </select>
-        </div>
+        <Tabs value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
+          <TabsList>
+            <TabsTrigger value="PENDING">
+              <span>Pending</span>
+              {statusFilter === 'PENDING' && reports.length > 0 && (
+                <span className="font-mono tabular-nums text-[10px] px-1.5 rounded-full bg-white/25">
+                  {reports.length}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="RESOLVED">Resolved</TabsTrigger>
+            <TabsTrigger value="DISMISSED">Dismissed</TabsTrigger>
+            <TabsTrigger value="ALL">All</TabsTrigger>
+          </TabsList>
+        </Tabs>
       </div>
 
-      {/* Reports List */}
       {loading ? (
-        <Card className="text-center py-16 text-slate-400">
-          Loading moderation reports...
+        <Card className="py-16 text-center items-center text-xs text-muted-foreground">
+          Loading safety reports…
         </Card>
       ) : reports.length === 0 ? (
-        <Card className="text-center py-16">
-          <CheckCircle className="w-12 h-12 text-emerald-500 mx-auto opacity-60" />
-          <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200 mt-3">
+        <Card className="py-16 text-center items-center gap-2">
+          <div className="w-11 h-11 rounded-full bg-primary-soft border border-primary-border text-primary flex items-center justify-center">
+            <ShieldCheck className="w-5 h-5" />
+          </div>
+          <h3 className="font-display text-lg font-semibold text-foreground pt-1">
             Zero Pending Reports
           </h3>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-xs text-muted-foreground">
             Community moderation is clean and in full compliance.
           </p>
         </Card>
@@ -196,17 +219,19 @@ export default function ReportsPage() {
                   : 'User Flag';
 
             return (
-              <Card
-                key={report._id}
-                className="space-y-4 border-l-4 border-l-rose-500 bg-white dark:bg-slate-900"
-              >
-                {/* Header status bar */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Badge variant={report.targetType === 'POST' || report.targetType === 'COMMENT' ? 'info' : 'danger'}>
+              <Card key={report._id} className="p-5 sm:p-6 gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-border">
+                  <div className="flex items-center gap-2.5">
+                    <Badge
+                      variant={
+                        report.targetType === 'POST' || report.targetType === 'COMMENT'
+                          ? 'info'
+                          : 'destructive'
+                      }
+                    >
                       {targetBadgeLabel}
                     </Badge>
-                    <span className="text-xs text-slate-400 flex items-center gap-1">
+                    <span className="text-xs text-muted-foreground font-mono tabular-nums inline-flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
                       {new Date(report.createdAt).toLocaleString()}
                     </span>
@@ -216,107 +241,98 @@ export default function ReportsPage() {
                   </Badge>
                 </div>
 
-                {/* Parties Involved */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-slate-50 dark:bg-slate-800/40 p-3.5 rounded-xl border border-slate-100 dark:border-slate-800">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-muted/65 p-3.5 rounded-lg border border-border">
                   <div>
-                    <span className="text-slate-400 block font-medium">Reported By:</span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 mt-0.5">
-                      <User className="w-3.5 h-3.5 text-slate-400" />
-                      {reporterDisplay}
+                    <span className="text-[11px] uppercase tracking-[0.05em] text-muted-foreground block font-semibold">
+                      Reported By
+                    </span>
+                    <span className="font-semibold text-foreground flex items-center gap-1.5 mt-1">
+                      <User className="w-3.5 h-3.5 text-primary shrink-0" />
+                      <span className="truncate">{reporterDisplay}</span>
                     </span>
                   </div>
                   <div>
-                    <span className="text-slate-400 block font-medium">Reported User / Author:</span>
-                    <span className="font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1.5 mt-0.5">
-                      <User className="w-3.5 h-3.5 text-rose-400" />
-                      {reportedDisplay}
+                    <span className="text-[11px] uppercase tracking-[0.05em] text-muted-foreground block font-semibold">
+                      Reported User / Author
+                    </span>
+                    <span className="font-semibold text-destructive flex items-center gap-1.5 mt-1">
+                      <User className="w-3.5 h-3.5 text-destructive shrink-0" />
+                      <span className="truncate">{reportedDisplay}</span>
                     </span>
                   </div>
                 </div>
 
-                {/* Report Reason & Description */}
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Reason:</span>
-                    <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                      {report.reason}
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                      Reason:
                     </span>
+                    <span className="text-sm font-semibold text-foreground">{report.reason}</span>
                   </div>
                   {report.description && (
-                    <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/30 p-3 rounded-lg border border-slate-100 dark:border-slate-800 italic">
-                      "{report.description}"
+                    <p className="text-xs text-muted-foreground bg-muted/45 p-3 rounded-lg border border-border italic">
+                      “{report.description}”
                     </p>
                   )}
                 </div>
 
-                {/* Target Comment Preview Card */}
                 {hasComment && (
-                  <div className="p-3.5 rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/40 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-rose-900 dark:text-rose-300">
-                      <span className="flex items-center gap-1.5">
-                        <MessageSquare className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                        Reported Comment Content:
+                  <div className="p-3.5 rounded-lg bg-destructive-soft/75 border border-destructive-border space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-destructive">
+                      <span className="inline-flex items-center gap-1.5">
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        Reported Comment Content
                       </span>
                       <div className="flex items-center gap-1.5">
                         {(liveComment?.isAnonymous || snapshot?.isAnonymous) && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-rose-200/60 dark:bg-rose-900/50 text-rose-800 dark:text-rose-200">
-                            Posted Anonymously
-                          </span>
+                          <Badge variant="destructive">Posted Anonymously</Badge>
                         )}
-                        {!liveComment && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                            Removed • Snapshot
-                          </span>
-                        )}
+                        {!liveComment && <Badge variant="secondary">Removed · Snapshot</Badge>}
                       </div>
                     </div>
-                    <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+                    <p className="text-xs text-foreground leading-relaxed">
                       {liveComment?.content || snapshot?.commentContent}
                     </p>
                   </div>
                 )}
 
-                {/* Target Post Preview Card (If reported content is a Post or Comment parent) */}
                 {hasPost && (
-                  <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-amber-900 dark:text-amber-300">
-                      <span className="flex items-center gap-1.5">
-                        <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                        {hasComment ? 'Parent Discussion Post:' : 'Reported Discussion Post Content:'}
+                  <div className="p-3.5 rounded-lg bg-warning-soft/75 border border-warning-border space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-warning">
+                      <span className="inline-flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5" />
+                        {hasComment ? 'Parent Discussion Post' : 'Reported Discussion Post'}
                       </span>
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-200/50 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300">
+                        <Badge variant="warning">
                           {livePost?.category || snapshot?.postCategory || 'General'}
-                        </span>
-                        {!livePost && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                            Removed • Snapshot
-                          </span>
-                        )}
+                        </Badge>
+                        {!livePost && <Badge variant="secondary">Removed · Snapshot</Badge>}
                       </div>
                     </div>
 
-                    <h5 className="text-sm font-bold text-slate-900 dark:text-white">
+                    <h4 className="text-sm font-semibold text-foreground">
                       {livePost?.title || snapshot?.postTitle}
-                    </h5>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 line-clamp-3 leading-relaxed">
+                    </h4>
+                    <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed">
                       {livePost?.content || snapshot?.postContent}
                     </p>
 
                     {livePost && (
-                      <div className="flex items-center gap-4 text-[11px] text-slate-500 pt-1">
-                        <span>Likes: {livePost.likesCount || 0}</span>
-                        <span>Comments: {livePost.commentsCount || 0}</span>
+                      <div className="flex items-center gap-4 text-[11px] text-muted-foreground font-mono tabular-nums pt-1">
+                        <span>{livePost.likesCount || 0} likes</span>
+                        <span>{livePost.commentsCount || 0} replies</span>
                         {livePost.isAnonymous && (
-                          <span className="text-rose-500 font-semibold">(Posted Anonymously)</span>
+                          <span className="font-sans text-destructive font-semibold">
+                            · Posted Anonymously
+                          </span>
                         )}
                       </div>
                     )}
                   </div>
                 )}
 
-                {/* Actions Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-border">
                   <div className="flex items-center gap-2">
                     {report.status === 'PENDING' && (
                       <>
@@ -329,22 +345,21 @@ export default function ReportsPage() {
                         </Button>
                         <Button
                           size="sm"
-                          variant="outline"
+                          variant="default"
                           onClick={() => handleResolve(report._id, 'RESOLVED')}
-                          className="gap-1.5"
                         >
-                          <CheckCircle className="w-3.5 h-3.5 text-emerald-600" /> Mark Resolved
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          <span>Mark Resolved</span>
                         </Button>
                       </>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    {/* Delete Comment Action */}
+                  <div className="flex flex-wrap items-center gap-2">
                     {liveComment?._id && (
                       <Button
                         size="sm"
-                        variant="danger"
+                        variant="outline"
                         onClick={() =>
                           setTargetToDelete({
                             type: 'COMMENT',
@@ -353,17 +368,17 @@ export default function ReportsPage() {
                             reportId: report._id,
                           })
                         }
-                        className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white"
+                        className="text-destructive border-destructive-border hover:bg-destructive-soft hover:text-destructive"
                       >
-                        <Trash2 className="w-3.5 h-3.5" /> Delete Comment
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Comment</span>
                       </Button>
                     )}
 
-                    {/* Delete Post Action */}
                     {livePost?._id && (
                       <Button
                         size="sm"
-                        variant="danger"
+                        variant="outline"
                         onClick={() =>
                           setTargetToDelete({
                             type: 'POST',
@@ -372,17 +387,17 @@ export default function ReportsPage() {
                             reportId: report._id,
                           })
                         }
-                        className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white"
+                        className="text-destructive border-destructive-border hover:bg-destructive-soft hover:text-destructive"
                       >
-                        <Trash2 className="w-3.5 h-3.5" /> Delete Post
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Post</span>
                       </Button>
                     )}
 
-                    {/* Delete / Ban User Action */}
                     {reportedUser?._id && reportedUser.role !== 'ADMIN' && (
                       <Button
                         size="sm"
-                        variant="danger"
+                        variant="destructive"
                         onClick={() =>
                           setTargetToDelete({
                             type: 'USER',
@@ -391,9 +406,9 @@ export default function ReportsPage() {
                             reportId: report._id,
                           })
                         }
-                        className="gap-1.5"
                       >
-                        <UserX className="w-3.5 h-3.5" /> Delete Offender User
+                        <UserX className="w-3.5 h-3.5" />
+                        <span>Delete Offender</span>
                       </Button>
                     )}
                   </div>
@@ -404,91 +419,85 @@ export default function ReportsPage() {
         </div>
       )}
 
-      {/* Confirmation Modal for Delete Post / Delete Comment / Delete User */}
-      <Modal
-        isOpen={!!targetToDelete}
-        onClose={() => !isProcessing && setTargetToDelete(null)}
-        title={
-          targetToDelete?.type === 'POST'
-            ? 'Delete Reported Discussion Post'
-            : targetToDelete?.type === 'COMMENT'
-              ? 'Delete Reported Comment'
-              : 'Delete Offending User'
-        }
-        maxWidth="md"
+      <Dialog
+        open={!!targetToDelete}
+        onOpenChange={(open) => !open && !isProcessing && setTargetToDelete(null)}
       >
-        {targetToDelete && (
-          <div className="space-y-4 text-sm">
-            <div className="flex items-start gap-3.5 p-4 rounded-xl bg-rose-50/80 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-900/60">
-              <div className="w-10 h-10 rounded-full bg-rose-100 dark:bg-rose-900/50 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <div className="space-y-1">
-                <h4 className="font-semibold text-rose-900 dark:text-rose-300 text-sm">
-                  Confirm Administrative Removal
-                </h4>
-                <p className="text-xs text-rose-700/90 dark:text-rose-300/80 leading-relaxed">
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {targetToDelete?.type === 'POST'
+                ? 'Delete Reported Discussion Post'
+                : targetToDelete?.type === 'COMMENT'
+                  ? 'Delete Reported Comment'
+                  : 'Delete Offending User'}
+            </DialogTitle>
+            <DialogDescription>
+              Confirm permanent administrative removal.
+            </DialogDescription>
+          </DialogHeader>
+
+          {targetToDelete && (
+            <div className="space-y-4 text-xs">
+              <div className="flex items-start gap-3 p-3.5 rounded-lg bg-destructive-soft border border-destructive-border">
+                <AlertTriangle className="w-4.5 h-4.5 text-destructive shrink-0 mt-0.5" />
+                <p className="text-destructive leading-relaxed">
                   {targetToDelete.type === 'POST'
-                    ? 'This will immediately and permanently erase this discussion post and all user replies attached to it.'
+                    ? 'This permanently removes the discussion post and its attached replies. The case snapshot remains archived.'
                     : targetToDelete.type === 'COMMENT'
-                      ? 'This will immediately and permanently remove this comment from the discussion.'
-                      : `This will permanently delete the user account (${targetToDelete.name}), deleting all their profiles, matches, messages, and posts.`}
+                      ? 'This permanently removes the reported comment from the discussion thread.'
+                      : `This permanently deletes "${targetToDelete.name}" along with all profile records, matches, and messages.`}
                 </p>
               </div>
-            </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-xs">
-              <span className="text-slate-400 block font-medium">Target:</span>
-              <span className="font-semibold text-slate-800 dark:text-slate-200 text-sm">
-                {targetToDelete.name}
-              </span>
+              <div className="p-3 rounded-lg bg-muted border border-border">
+                <span className="text-muted-foreground block">Target</span>
+                <span className="font-semibold text-foreground mt-0.5 block">
+                  {targetToDelete.name}
+                </span>
+              </div>
             </div>
+          )}
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100 dark:border-slate-800">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isProcessing}
-                onClick={() => setTargetToDelete(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                isLoading={isProcessing}
-                onClick={handleConfirmDelete}
-                className="gap-1.5"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                {targetToDelete.type === 'POST'
+          <DialogFooter>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={isProcessing}
+              onClick={() => setTargetToDelete(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              isLoading={isProcessing}
+              onClick={handleConfirmDelete}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>
+                {targetToDelete?.type === 'POST'
                   ? 'Yes, Delete Post'
-                  : targetToDelete.type === 'COMMENT'
+                  : targetToDelete?.type === 'COMMENT'
                     ? 'Yes, Delete Comment'
                     : 'Yes, Delete User'}
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+              </span>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      {/* Floating Modern Toast Notification */}
       {notification && (
-        <div className="fixed bottom-6 right-6 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200">
-          <div
-            className={`flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl border text-sm max-w-md ${
-              notification.type === 'success'
-                ? 'bg-emerald-900/90 text-white border-emerald-700/60 backdrop-blur-md'
-                : 'bg-rose-900/90 text-white border-rose-700/60 backdrop-blur-md'
-            }`}
-          >
-            {notification.type === 'success' ? (
-              <CheckCircle className="w-5 h-5 text-emerald-300 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-5 h-5 text-rose-300 shrink-0" />
-            )}
-            <p className="text-xs font-medium leading-relaxed">{notification.message}</p>
-          </div>
+        <div
+          role="status"
+          className="animate-toast-in fixed bottom-6 right-6 z-50 shadcn-overlay px-4 py-3 flex items-center gap-2.5 text-xs max-w-sm"
+        >
+          {notification.type === 'success' ? (
+            <CheckCircle className="w-4 h-4 text-primary shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-destructive shrink-0" />
+          )}
+          <span className="font-medium text-foreground">{notification.message}</span>
         </div>
       )}
     </div>

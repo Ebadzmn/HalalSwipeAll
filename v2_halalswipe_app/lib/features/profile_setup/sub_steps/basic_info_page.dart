@@ -1,8 +1,8 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../../core/utils/app_colors.dart';
+import '../../../../core/utils/safe_image.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../../core/widgets/custom_textfield.dart';
 import '../controller/profile_setup_controller.dart';
@@ -18,6 +18,8 @@ class _BasicInfoPageState extends State<BasicInfoPage> {
   final _controller = ProfileSetupController();
   late final TextEditingController _professionCtrl;
   late final TextEditingController _locationCtrl;
+  final Set<int> _uploadingSlots = {};
+  bool _isSaving = false;
 
   final List<String> _maritalOptions = const [
     'Never Married',
@@ -132,7 +134,7 @@ class _BasicInfoPageState extends State<BasicInfoPage> {
                     CustomTextField(
                       controller: _locationCtrl,
                       labelText: 'Current City / Location',
-                      hintText: 'e.g. Dhaka, Bangladesh',
+                      hintText: 'e.g. Dallas, TX, USA',
                       prefixIcon: const Icon(Icons.location_on_rounded, color: AppColors.rosePink, size: 20),
                     ),
                     const SizedBox(height: 18),
@@ -217,13 +219,19 @@ class _BasicInfoPageState extends State<BasicInfoPage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
               child: CustomButton(
-                text: 'Save & Continue',
-                onPressed: () {
-                  _controller.profession = _professionCtrl.text.trim();
-                  _controller.location = _locationCtrl.text.trim();
-                  _controller.completeBasicInfo();
-                  Navigator.of(context).pop();
-                },
+                text: _isSaving ? 'Saving...' : 'Save & Continue',
+                onPressed: _isSaving
+                    ? () {}
+                    : () async {
+                        setState(() => _isSaving = true);
+                        _controller.profession = _professionCtrl.text.trim();
+                        _controller.location = _locationCtrl.text.trim();
+                        await _controller.completeBasicInfo();
+                        if (mounted) {
+                          setState(() => _isSaving = false);
+                          Navigator.of(context).pop();
+                        }
+                      },
               ),
             ),
           ],
@@ -267,13 +275,34 @@ class _BasicInfoPageState extends State<BasicInfoPage> {
       );
 
       if (pickedFile != null) {
+        int activeIndex = slotIndex;
         setState(() {
           if (slotIndex < _controller.photos.length) {
             _controller.photos[slotIndex] = pickedFile.path;
           } else {
             _controller.photos.add(pickedFile.path);
+            activeIndex = _controller.photos.length - 1;
           }
+          _uploadingSlots.add(activeIndex);
         });
+
+        final uploadedUrl = await _controller.uploadPhotoIfLocal(pickedFile.path);
+        if (mounted) {
+          setState(() {
+            _uploadingSlots.remove(activeIndex);
+            if (uploadedUrl != null && uploadedUrl.isNotEmpty && activeIndex < _controller.photos.length) {
+              _controller.photos[activeIndex] = uploadedUrl;
+            }
+          });
+          if (uploadedUrl == null || uploadedUrl.isEmpty) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('Photo selected locally, will retry upload on save.'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -457,21 +486,26 @@ class _BasicInfoPageState extends State<BasicInfoPage> {
                 ? Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Image Display (File or Network)
-                      if (photoPath!.startsWith('http'))
-                        Image.network(
-                          photoPath,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Center(
-                            child: Icon(Icons.broken_image_rounded, color: AppColors.mutedText),
-                          ),
-                        )
-                      else
-                        Image.file(
-                          File(photoPath),
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Center(
-                            child: Icon(Icons.image_not_supported_rounded, color: AppColors.mutedText),
+                      // Image Display (File or Network with URL normalization)
+                      SafeImage.networkOrFile(
+                        photoPath!,
+                        fit: BoxFit.cover,
+                        fallbackWidget: const Center(
+                          child: Icon(Icons.broken_image_rounded, color: AppColors.mutedText),
+                        ),
+                      ),
+                      if (_uploadingSlots.contains(index))
+                        Container(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          child: const Center(
+                            child: SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.5,
+                                color: Colors.white,
+                              ),
+                            ),
                           ),
                         ),
                       // Primary Badge / Change Overlay Icon

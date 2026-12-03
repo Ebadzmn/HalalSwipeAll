@@ -33,8 +33,9 @@ export class MediaController {
 
     fs.writeFileSync(filePath, buffer);
 
-    const host = req.get('host') || 'localhost:5000';
-    const protocol = req.protocol || 'http';
+    const host = req.get('x-forwarded-host') || req.get('host') || 'localhost:4002';
+    const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    const protocol = forwardedProto || req.protocol || 'http';
     const fileUrl = `${protocol}://${host}/uploads/${filename}`;
 
     ResponseBuilder.success(res, { url: fileUrl, filename }, 'Media uploaded successfully', HttpStatus.CREATED);

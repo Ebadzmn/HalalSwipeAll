@@ -3,6 +3,7 @@ import '../../../../core/services/service_locator.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../routes/app_routes.dart';
 import '../../../profile/data/user_repository.dart';
+import '../../../profile_setup/controller/profile_setup_controller.dart';
 
 class SignupController extends ChangeNotifier {
   final StorageService _storageService = ServiceLocator.storageService;
@@ -42,13 +43,20 @@ class SignupController extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
 
-      if (response.isSuccess) {
-        final token = response.data?['tokens']?['accessToken'] ?? response.data?['token'];
+      if (response.isSuccess && response.data != null) {
+        await _storageService.clearSession();
+        ProfileSetupController().reset();
+        ProfileSetupController().fullName = nameController.text.trim();
+
+        final data = response.data?['data'] ?? response.data;
+        final token = data?['tokens']?['accessToken'] ??
+            data?['token'] ??
+            response.data?['tokens']?['accessToken'] ??
+            response.data?['token'];
         if (token != null) {
           await _storageService.saveToken(token.toString());
         }
 
-        final data = response.data?['data'] ?? response.data;
         final userId = data?['user']?['id'] ?? data?['user']?['_id'];
         if (userId != null) {
           await _storageService.saveUserId(userId.toString());

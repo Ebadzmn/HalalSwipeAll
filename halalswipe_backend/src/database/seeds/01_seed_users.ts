@@ -15,7 +15,7 @@ async function main() {
     type: argon2.argon2id,
   });
 
-  // 1. Seed Admin
+  // 1. Seed Admin (Administrative account only — never a dating profile)
   let admin = await User.findOne({ email: 'admin@halalswipe.com' });
   if (!admin) {
     admin = await User.create({
@@ -25,16 +25,9 @@ async function main() {
       role: 'ADMIN',
       isVerified: true,
     });
-    await Profile.create({
-      userId: admin._id,
-      fullName: 'HalalSwipe Super Admin',
-      gender: 'MALE',
-      dateOfBirth: new Date('1990-01-01'),
-      city: 'Dhaka',
-      country: 'Bangladesh',
-      isCompleted: true,
-      wizardStepCompleted: 6,
-    });
+  } else {
+    // Remove any legacy dating profile attached to the admin account
+    await Profile.deleteMany({ userId: admin._id });
   }
 
   // 2. Seed Groom

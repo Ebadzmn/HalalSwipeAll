@@ -10,6 +10,7 @@ import '../../../core/services/storage_service.dart';
 import '../../../core/utils/safe_image.dart';
 import '../../../routes/app_routes.dart';
 import '../../profile/data/user_repository.dart';
+import '../../profile_setup/controller/profile_setup_controller.dart';
 import '../../roadmap/controller/roadmap_controller.dart';
 import '../../roadmap/models/roadmap_model.dart';
 import '../../roadmap/widgets/report_block_dialog.dart';
@@ -92,6 +93,7 @@ class _MessagesPageState extends State<MessagesPage> {
   Future<void> _fetchMatches() async {
     setState(() => _isLoading = true);
     try {
+      await ProfileSetupController().ensureProfileLoaded();
       final res = await _matchingRepo.getMatchesAndConversations();
       if (res.isSuccess && res.data != null) {
         final data = res.data!['data'] ?? res.data!;
@@ -99,7 +101,18 @@ class _MessagesPageState extends State<MessagesPage> {
         final List rawNew = data['newMatches'] ?? [];
         final List rawConv = data['conversations'] ?? [];
 
-        final newMatchesList = rawNew.map((m) {
+        final setupGender = ProfileSetupController().gender.toUpperCase();
+        final myGender = (setupGender == 'BROTHER' || setupGender == 'MALE') ? 'MALE' : 'FEMALE';
+        bool isOppositeGender(Map partner) {
+          final pg = partner['gender']?.toString().toUpperCase() ?? '';
+          if (pg.isEmpty) return true;
+          final normalizedPg = (pg == 'BROTHER' || pg == 'MALE') ? 'MALE' : 'FEMALE';
+          return normalizedPg != myGender;
+        }
+
+        final newMatchesList = rawNew
+            .where((m) => isOppositeGender(Map<String, dynamic>.from(m['partner'] ?? {})))
+            .map((m) {
           final partner = m['partner'] ?? {};
           return NewMatchItem(
             matchId: m['matchId'] ?? '',
@@ -110,7 +123,9 @@ class _MessagesPageState extends State<MessagesPage> {
           );
         }).toList();
 
-        final convList = rawConv.map((c) {
+        final convList = rawConv
+            .where((c) => isOppositeGender(Map<String, dynamic>.from(c['partner'] ?? {})))
+            .map((c) {
           final partner = c['partner'] ?? {};
           final lastMsg = c['lastMessage'] ?? {};
           return ConversationItem(

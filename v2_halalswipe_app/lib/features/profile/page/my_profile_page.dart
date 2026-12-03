@@ -217,9 +217,13 @@ class _MyProfilePageState extends State<MyProfilePage> {
 
   // 1. Hero Card
   Widget _buildHeroCard() {
+    final isFemale = _controller.gender.toUpperCase() == 'SISTER' ||
+        _controller.gender.toUpperCase() == 'FEMALE';
     final photoUrl = _controller.photos.isNotEmpty
         ? _controller.photos.first
-        : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80';
+        : (isFemale
+            ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500'
+            : 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=500&auto=format&fit=crop&q=80');
 
     return Container(
       width: double.infinity,
@@ -654,7 +658,8 @@ class _MyProfilePageState extends State<MyProfilePage> {
                   title: const Text('Log Out', style: TextStyle(color: Color(0xFFDC2626), fontWeight: FontWeight.bold)),
                   onTap: () async {
                     Navigator.of(context).pop();
-                    await StorageService().removeToken();
+                    await StorageService().clearSession();
+                    ProfileSetupController().reset();
                     if (context.mounted) {
                       Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
                     }

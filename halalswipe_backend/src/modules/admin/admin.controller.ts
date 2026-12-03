@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
 import { adminService } from './admin.service';
 import { ResponseBuilder } from '../../common/utils/response-builder';
+import { HttpStatus } from '../../common/constants/http-status';
 import { BadRequestError } from '../../common/errors/bad-request.error';
 
 export class AdminController {
@@ -73,5 +74,22 @@ export class AdminController {
     const { id } = req.params;
     const result = await adminService.deleteCommentAdmin(id);
     ResponseBuilder.success(res, result, 'Comment deleted successfully');
+  };
+
+  static getUmmahPosts = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const status = req.query.status as string;
+    const posts = await adminService.getUmmahPosts(status);
+    ResponseBuilder.success(res, posts, 'Ummah posts retrieved successfully');
+  };
+
+  static createUmmahResource = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const resource = await adminService.createUmmahResource(req.body);
+    ResponseBuilder.success(res, resource, 'Resource guide created successfully', HttpStatus.CREATED);
+  };
+
+  static deleteUmmahResource = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const { id } = req.params;
+    const result = await adminService.deleteUmmahResource(id);
+    ResponseBuilder.success(res, result, 'Resource guide deleted successfully');
   };
 }
