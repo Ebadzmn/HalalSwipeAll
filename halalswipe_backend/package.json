@@ -4,9 +4,9 @@
   "description": "HalalSwipe Backend - Islamic Matrimonial & Nikah Roadmap Platform (MongoDB & Mongoose)",
   "main": "dist/server.js",
   "scripts": {
-    "dev": "node init && tsx watch src/server.ts",
-    "build": "node init && tsc",
-    "start": "node init && node dist/server.js",
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
     "lint": "eslint . --ext .ts",
     "format": "prettier --write \"src/**/*.ts\"",
     "seed": "tsx src/database/seeds/01_seed_users.ts"
