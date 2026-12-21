@@ -1,3 +1,4 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/service_locator.dart';
@@ -5,6 +6,8 @@ import '../../../core/utils/app_colors.dart';
 import '../../../core/utils/safe_image.dart';
 import '../../../routes/app_routes.dart';
 import '../../home/controller/home_controller.dart';
+import '../widgets/match_insights_section.dart';
+import '../../readiness/widgets/intent_badge.dart';
 import '../../home/widgets/its_a_match_dialog.dart';
 import '../../messages/data/chat_repository.dart';
 import '../../messages/data/matching_repository.dart';
@@ -273,48 +276,41 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 _buildPhotoShowcaseCard(profile),
                 const SizedBox(height: 16),
 
-                // 2. Online Status Row
-                Row(
+                // 2. Activity label (real, from backend) + Verified Intent badge
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFECFDF5),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFFA7F3D0), width: 1),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFF10B981),
-                              shape: BoxShape.circle,
+                    if (profile.activityLabel != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFECFDF5),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFA7F3D0), width: 1),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: const BoxDecoration(color: Color(0xFF10B981), shape: BoxShape.circle),
                             ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Online Now',
-                            style: GoogleFonts.inter(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0xFF059669),
+                            const SizedBox(width: 5),
+                            Text(
+                              profile.activityLabel!,
+                              style: GoogleFonts.inter(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: const Color(0xFF059669),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      '• Active 5m ago',
-                      style: GoogleFonts.inter(
-                        fontSize: 12.5,
-                        color: const Color(0xFF94A3B8),
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
+                    if (profile.verifiedIntent) const IntentBadge(),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -509,6 +505,9 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 const SizedBox(height: 28),
 
                 // 7. 🕌 Religious Practice & Deen Values
+                MatchInsightsSection(profile: profile),
+                const SizedBox(height: 28),
+
                 _buildSectionTitle('Religious Values & Practice', Icons.mosque_rounded),
                 const SizedBox(height: 12),
                 Row(
@@ -1021,14 +1020,19 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Photo Image
-            SafeImage.networkOrFile(
-              profile.imageUrl,
-              fit: BoxFit.cover,
-              fallbackWidget: Container(
-                color: const Color(0xFF8C1436),
-                child: const Center(
-                  child: Icon(Icons.person_rounded, size: 80, color: Colors.white70),
+            // Photo Image (blurred until mutual match if user enabled Photo Blur)
+            ImageFiltered(
+              imageFilter: (profile.isPhotoBlurred && !widget.isMatched)
+                  ? ImageFilter.blur(sigmaX: 18, sigmaY: 18)
+                  : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+              child: SafeImage.networkOrFile(
+                profile.imageUrl,
+                fit: BoxFit.cover,
+                fallbackWidget: Container(
+                  color: const Color(0xFF8C1436),
+                  child: const Center(
+                    child: Icon(Icons.person_rounded, size: 80, color: Colors.white70),
+                  ),
                 ),
               ),
             ),
@@ -1145,22 +1149,19 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // Online Now pill
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      'Online Now',
-                      style: GoogleFonts.inter(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                  // Activity pill (only when the user shares it)
+                  if (profile.activityLabel != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        profile.activityLabel!,
+                        style: GoogleFonts.inter(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.white),
                       ),
                     ),
-                  ),
                   const SizedBox(height: 6),
 
                   // Large Title: Name-Age

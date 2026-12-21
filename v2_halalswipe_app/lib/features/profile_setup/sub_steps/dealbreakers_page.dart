@@ -51,6 +51,18 @@ class _DealbreakersPageState extends State<DealbreakersPage> {
       subtitle: 'Match only with specific marital histories',
       icon: Icons.favorite_border_rounded,
     ),
+    _DealbreakerItem(
+      id: 'Unclear Marriage Intention',
+      title: 'Unclear Marriage Intention',
+      subtitle: 'Only match with people ready to marry within about a year',
+      icon: Icons.diamond_outlined,
+    ),
+    _DealbreakerItem(
+      id: 'Has Children',
+      title: 'Has Children',
+      subtitle: 'Hide profiles that already have children',
+      icon: Icons.child_care_rounded,
+    ),
   ];
 
   @override

@@ -28,4 +28,19 @@ export class AuthController {
     }
     ResponseBuilder.success(res, null, 'Logged out successfully');
   };
+
+  static forgotPassword = async (req: Request, res: Response): Promise<void> => {
+    const result = await authService.forgotPassword(req.body.email);
+    ResponseBuilder.success(res, result, 'If this email is registered, a reset code has been sent');
+  };
+
+  static verifyResetOtp = async (req: Request, res: Response): Promise<void> => {
+    const result = await authService.verifyResetOtp(req.body.email, req.body.otp);
+    ResponseBuilder.success(res, result, 'Code verified');
+  };
+
+  static resetPassword = async (req: Request, res: Response): Promise<void> => {
+    await authService.resetPassword(req.body.resetToken, req.body.newPassword);
+    ResponseBuilder.success(res, null, 'Password reset successfully');
+  };
 }

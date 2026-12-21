@@ -323,11 +323,23 @@ class _Stage5MarriageCheckpointViewState extends State<Stage5MarriageCheckpointV
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () {
-                _savePrivateCheckpoint();
+              onPressed: () async {
+                final saveResult = await _savePrivateCheckpoint();
+                if (!context.mounted) return;
+                if (!saveResult.success) {
+                  showRoadmapResultSnackBar(context, saveResult);
+                  return;
+                }
                 if (_isReadyForFamily == true) {
-                  widget.controller.advanceStage(widget.connection.connectionId, RoadmapStage.involveFamily);
-                  widget.onContinue();
+                  final result = await widget.controller.advanceStage(
+                    widget.connection.connectionId,
+                    RoadmapStage.involveFamily,
+                  );
+                  if (!context.mounted) return;
+                  showRoadmapResultSnackBar(context, result);
+                  if (result.success && result.advancedToNextStage) {
+                    widget.onContinue();
+                  }
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -386,12 +398,16 @@ class _Stage5MarriageCheckpointViewState extends State<Stage5MarriageCheckpointV
     );
   }
 
-  void _savePrivateCheckpoint() {
-    widget.controller.submitPrivateCheckpoint(
+  Future<RoadmapActionResult> _savePrivateCheckpoint() async {
+    final res = await widget.controller.submitPrivateCheckpoint(
       widget.connection.connectionId,
       isReady: _isReadyForFamily ?? false,
       reflectionNote: _reflectionController.text.trim(),
     );
+    if (mounted && !res.success) {
+      showRoadmapResultSnackBar(context, res);
+    }
+    return res;
   }
 
   Widget _buildReviewCard({

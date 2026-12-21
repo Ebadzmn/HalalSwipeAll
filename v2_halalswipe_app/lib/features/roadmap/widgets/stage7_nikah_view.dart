@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/utils/app_colors.dart';
+import '../../profile_setup/controller/profile_setup_controller.dart';
 import '../controller/roadmap_controller.dart';
 import '../models/roadmap_model.dart';
 import '../page/nikah_celebration_page.dart';
@@ -315,7 +316,35 @@ class _Stage7NikahViewState extends State<Stage7NikahView> {
                       style: GoogleFonts.inter(fontSize: 11.5, color: AppColors.mutedText),
                     ),
                     value: _foundMyPerson,
-                    onChanged: (val) => setState(() => _foundMyPerson = val),
+                    onChanged: (val) async {
+                      final prev = _foundMyPerson;
+                      setState(() => _foundMyPerson = val);
+                      final ok = await ProfileSetupController().updatePrivacySettings(
+                        isDiscoveryVisible: !val,
+                      );
+                      if (!context.mounted) return;
+                      if (!ok) {
+                        setState(() => _foundMyPerson = prev);
+                        showRoadmapResultSnackBar(
+                          context,
+                          const RoadmapActionResult(
+                            success: false,
+                            message: 'Failed to update discovery visibility.',
+                          ),
+                        );
+                      } else {
+                        showRoadmapResultSnackBar(
+                          context,
+                          RoadmapActionResult(
+                            success: true,
+                            advancedToNextStage: true,
+                            message: val
+                                ? 'Profile hidden from discovery while preserving chat.'
+                                : 'Profile is visible in discovery again.',
+                          ),
+                        );
+                      }
+                    },
                   ),
                   const Divider(color: Color(0xFFF1E6EA)),
                   SwitchListTile(

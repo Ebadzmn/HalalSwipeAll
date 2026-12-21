@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { AuthController } from './auth.controller';
 import { validate } from '../../middlewares/validate.middleware';
-import { registerSchema, loginSchema, refreshTokenSchema } from './auth.validation';
+import { registerSchema, loginSchema, refreshTokenSchema, forgotPasswordSchema, verifyResetOtpSchema, resetPasswordSchema } from './auth.validation';
 import { authMiddleware } from '../../middlewares/auth.middleware';
 import { authRateLimiter } from '../../middlewares/rate-limiter.middleware';
 import { asyncHandler } from '../../common/utils/async-handler';
@@ -33,5 +33,9 @@ router.post(
   authMiddleware,
   asyncHandler(AuthController.logout),
 );
+
+router.post('/forgot-password', authRateLimiter, validate(forgotPasswordSchema), asyncHandler(AuthController.forgotPassword));
+router.post('/verify-reset-otp', authRateLimiter, validate(verifyResetOtpSchema), asyncHandler(AuthController.verifyResetOtp));
+router.post('/reset-password', authRateLimiter, validate(resetPasswordSchema), asyncHandler(AuthController.resetPassword));
 
 export const authRoutes = router;

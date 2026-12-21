@@ -10,6 +10,8 @@ const router = Router();
 router.use(authMiddleware);
 
 router.get('/feed', validate(feedFilterSchema), asyncHandler(MatchingController.getFeed));
+router.get('/daily', asyncHandler(MatchingController.getDaily));
+router.get('/insights/:targetUserId', asyncHandler(MatchingController.getInsights));
 router.get('/matches', asyncHandler(MatchingController.getMatches));
 router.get('/likes-received', asyncHandler(MatchingController.getLikesReceived));
 router.post('/swipe', validate(swipeActionSchema), asyncHandler(MatchingController.swipe));

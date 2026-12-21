@@ -6,24 +6,19 @@
     "auditLog": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/.23a6dc8855a68e8d34adce3a4e609fe939944ff7-audit.json",
     "files": [
         {
-            "date": 1795660700153,
-            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/error-2026-11-26.log",
-            "hash": "502a27acdb8bf496973323f11908e53fd85b1bf421a0efaa32f5418f77b471b4"
+            "date": 1796788126415,
+            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/error-2026-12-09.log",
+            "hash": "ca40b1f489f0c7b8f82d02933bb8fa2173577d34f266e0813ab17d4132f325b1"
         },
         {
-            "date": 1795768671865,
-            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/error-2026-11-27.log",
-            "hash": "f439b9aa16f28fc6cf914cecfa4d86defe5ac0ab4877ca24925c2b17973d62c7"
+            "date": 1797130574605,
+            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/error-2026-12-13.log",
+            "hash": "f219ab6a9e891f727a1cb1341ce3022850379008a4a59041d1e32583c84ef12b"
         },
         {
-            "date": 1795834382239,
-            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/error-2026-11-28.log",
-            "hash": "43d1e4c47b232a5c668f928756752e12efc56ed35a870953fb9d72a5687ad3d9"
-        },
-        {
-            "date": 1796007901813,
-            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/error-2026-11-30.log",
-            "hash": "6a4c9d13efa393bf5a752a5f61b5353f16ee7d862e0376e467fa28c86c667082"
+            "date": 1797824700888,
+            "name": "/Users/entropy/HalalSwipeAll/halalswipe_backend/logs/error-2026-12-21.log",
+            "hash": "6195b2dc06ef0ebdabac54ccc3c41b7d86323cbee74a0f581cf726d63f2e298e"
         }
     ],
     "hashType": "sha256"

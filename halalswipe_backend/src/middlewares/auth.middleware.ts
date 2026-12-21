@@ -4,6 +4,7 @@ import { UnauthorizedError } from '../common/errors/unauthorized.error';
 import { AuthenticatedRequest } from '../common/interfaces/authenticated-request.interface';
 import { ErrorCodes } from '../common/constants/error-codes';
 import { User } from '../database/models';
+import { touchActivity } from '../common/utils/activity.util';
 
 export const authMiddleware = async (
   req: AuthenticatedRequest,
@@ -25,6 +26,7 @@ export const authMiddleware = async (
       return next(new UnauthorizedError('User account not found or has been deleted', ErrorCodes.UNAUTHORIZED_ACCESS));
     }
     req.user = payload;
+    touchActivity(String(user._id));
     next();
   } catch (error: any) {
     if (error instanceof UnauthorizedError) {

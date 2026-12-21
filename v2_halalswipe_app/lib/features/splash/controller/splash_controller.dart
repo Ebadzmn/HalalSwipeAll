@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/service_locator.dart';
+import '../../../core/services/socket_service.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../routes/app_routes.dart';
 import '../../profile/data/user_repository.dart';
@@ -15,6 +16,7 @@ class SplashController extends ChangeNotifier {
     if (!context.mounted) return;
 
     if (_storageService.hasToken) {
+      SocketService().connect();
       try {
         // Validate token with backend and check profile completeness
         final profileRes = await _userRepository.getProfile();

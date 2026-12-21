@@ -268,5 +268,6 @@ export const updatePrivacySchema = z.object({
     isPhotoBlurred: z.boolean().optional(),
     isIncognitoMode: z.boolean().optional(),
     showInDiscovery: z.boolean().optional(),
+    showLastActive: z.boolean().optional(),
   }),
 });

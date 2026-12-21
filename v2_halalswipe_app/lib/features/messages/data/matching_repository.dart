@@ -66,6 +66,21 @@ class MatchingRepository {
     );
   }
 
+  // Daily curated matches (3-5 per local day, dealbreakers already enforced)
+  Future<ApiResponse<Map<String, dynamic>>> getDailyMatches() async {
+    return await _networkCaller.getRequest<Map<String, dynamic>>(
+      endpoint: ApiEndpoints.dailyMatches,
+      queryParams: {'tzOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes},
+    );
+  }
+
+  // "Why this score" + conversation starters for one profile
+  Future<ApiResponse<Map<String, dynamic>>> getMatchInsights(String targetUserId) async {
+    return await _networkCaller.getRequest<Map<String, dynamic>>(
+      endpoint: ApiEndpoints.matchInsights(targetUserId),
+    );
+  }
+
   // 3. Get Received Likes (Who Liked Me)
   Future<ApiResponse<Map<String, dynamic>>> getLikesReceived() async {
     return await _networkCaller.getRequest<Map<String, dynamic>>(

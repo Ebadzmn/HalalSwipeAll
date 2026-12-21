@@ -19,6 +19,11 @@ class SocketService {
   void Function(dynamic data)? onIncomingCall;
   void Function(dynamic data)? onCallAccepted;
   void Function(dynamic data)? onCallEnded;
+  void Function(dynamic data)? onNewMatch;
+  void Function(dynamic data)? onRoadmapStartRequested;
+  void Function(dynamic data)? onRoadmapStartAccepted;
+  void Function(dynamic data)? onRoadmapStartDeclined;
+  void Function(dynamic data)? onRoadmapStageUpdated;
 
   /// Extract host from ApiEndpoints.baseUrl (e.g. http://10.10.7.39:5000)
   String get _socketBaseUrl {
@@ -134,6 +139,41 @@ class SocketService {
         developer.log('🛑 [SocketService] call_ended: $data');
         if (onCallEnded != null) {
           onCallEnded!(data);
+        }
+      });
+
+      _socket!.on('new_match', (data) {
+        developer.log('💞 [SocketService] new_match: $data');
+        if (onNewMatch != null) {
+          onNewMatch!(data);
+        }
+      });
+
+      _socket!.on('roadmap_start_requested', (data) {
+        developer.log('🕌 [SocketService] roadmap_start_requested: $data');
+        if (onRoadmapStartRequested != null) {
+          onRoadmapStartRequested!(data);
+        }
+      });
+
+      _socket!.on('roadmap_start_accepted', (data) {
+        developer.log('🎉 [SocketService] roadmap_start_accepted: $data');
+        if (onRoadmapStartAccepted != null) {
+          onRoadmapStartAccepted!(data);
+        }
+      });
+
+      _socket!.on('roadmap_start_declined', (data) {
+        developer.log('💬 [SocketService] roadmap_start_declined: $data');
+        if (onRoadmapStartDeclined != null) {
+          onRoadmapStartDeclined!(data);
+        }
+      });
+
+      _socket!.on('roadmap_stage_updated', (data) {
+        developer.log('🔄 [SocketService] roadmap_stage_updated: $data');
+        if (onRoadmapStageUpdated != null) {
+          onRoadmapStageUpdated!(data);
         }
       });
     } catch (e) {

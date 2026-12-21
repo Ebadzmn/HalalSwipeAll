@@ -199,11 +199,23 @@ class _Stage3ConfirmIntentViewState extends State<Stage3ConfirmIntentView> {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () {
-                _savePrivateIntent();
+              onPressed: () async {
+                final saveResult = await _savePrivateIntent();
+                if (!context.mounted) return;
+                if (!saveResult.success) {
+                  showRoadmapResultSnackBar(context, saveResult);
+                  return;
+                }
                 if (_intentChoice == 'continue') {
-                  widget.controller.advanceStage(widget.connection.connectionId, RoadmapStage.talkSeriously);
-                  widget.onContinue();
+                  final result = await widget.controller.advanceStage(
+                    widget.connection.connectionId,
+                    RoadmapStage.talkSeriously,
+                  );
+                  if (!context.mounted) return;
+                  showRoadmapResultSnackBar(context, result);
+                  if (result.success && result.advancedToNextStage) {
+                    widget.onContinue();
+                  }
                 } else if (_intentChoice == 'need_more_time') {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -269,12 +281,16 @@ class _Stage3ConfirmIntentViewState extends State<Stage3ConfirmIntentView> {
     );
   }
 
-  void _savePrivateIntent() {
-    widget.controller.submitPrivateIntent(
+  Future<RoadmapActionResult> _savePrivateIntent() async {
+    final res = await widget.controller.submitPrivateIntent(
       widget.connection.connectionId,
       timeline: _selectedTimeline,
       intentAnswer: _intentChoice,
     );
+    if (mounted && !res.success) {
+      showRoadmapResultSnackBar(context, res);
+    }
+    return res;
   }
 
   Widget _buildIntentOption({

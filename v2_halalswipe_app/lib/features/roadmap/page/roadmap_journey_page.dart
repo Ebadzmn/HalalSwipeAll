@@ -157,7 +157,11 @@ class _RoadmapJourneyPageState extends State<RoadmapJourneyPage> {
             ),
             const SizedBox(height: 24),
             ElevatedButton.icon(
-              onPressed: () => _controller.resumeRoadmap(connection.connectionId),
+              onPressed: () async {
+                final res = await _controller.resumeRoadmap(connection.connectionId);
+                if (!context.mounted) return;
+                if (!res.success) showRoadmapResultSnackBar(context, res);
+              },
               icon: const Icon(Icons.play_arrow_rounded, color: Colors.white),
               label: const Text('Resume Roadmap', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(

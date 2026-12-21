@@ -3,6 +3,34 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/service_locator.dart';
 import '../models/roadmap_model.dart';
 
+class RoadmapActionResult {
+  final bool success;
+  final bool advancedToNextStage;
+  final String message;
+
+  const RoadmapActionResult({
+    required this.success,
+    this.advancedToNextStage = false,
+    this.message = '',
+  });
+}
+
+void showRoadmapResultSnackBar(BuildContext context, RoadmapActionResult result) {
+  if (!context.mounted || result.message.isEmpty) return;
+  final Color bgColor = !result.success
+      ? const Color(0xFFDC2626)
+      : result.advancedToNextStage
+          ? const Color(0xFF059669)
+          : const Color(0xFF8C1436);
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(result.message),
+      backgroundColor: bgColor,
+      behavior: SnackBarBehavior.floating,
+    ),
+  );
+}
+
 class RoadmapController extends ChangeNotifier {
   static final RoadmapController _instance = RoadmapController._internal();
   factory RoadmapController() => _instance;
@@ -125,7 +153,7 @@ class RoadmapController extends ChangeNotifier {
         final rawTopicDetails = (data['topicDetails'] as List<dynamic>?) ?? [];
         final rawHistory = (data['stageHistory'] as List<dynamic>?) ?? [];
 
-        final completedTopics = rawTopics
+        final Set<Stage4Topic> completedTopics = rawTopics
             .map((t) => Stage4Topic.values.firstWhere(
                   (val) => val.name == t.toString(),
                   orElse: () => Stage4Topic.deen,
@@ -139,11 +167,16 @@ class RoadmapController extends ChangeNotifier {
             (t) => t.name == tKey,
             orElse: () => Stage4Topic.deen,
           );
+          final bool myAgreed = item['isMyAgreed'] == true;
+          final bool partnerAgreed = item['isPartnerAgreed'] == true;
+          if (myAgreed || (myAgreed && partnerAgreed)) {
+            completedTopics.add(matchingTopic);
+          }
           topicDetailsMap[matchingTopic] = TopicAgreementDetail(
             topic: matchingTopic,
             status: item['status']?.toString() ?? 'PENDING',
-            isMyAgreed: item['isMyAgreed'] == true,
-            isPartnerAgreed: item['isPartnerAgreed'] == true,
+            isMyAgreed: myAgreed,
+            isPartnerAgreed: partnerAgreed,
             notes: item['notes']?.toString(),
             lastDiscussedAt: item['lastDiscussedAt'] != null
                 ? DateTime.tryParse(item['lastDiscussedAt'].toString())
@@ -181,11 +214,35 @@ class RoadmapController extends ChangeNotifier {
             orElse: () => conn.currentStage,
           );
 
+          BarakahRoomMeeting? syncedMeeting = conn.barakahMeeting;
+          final List rawMeetings = data['meetings'] as List? ?? [];
+          if (rawMeetings.isNotEmpty && rawMeetings.first is Map) {
+            final m = Map<String, dynamic>.from(rawMeetings.first);
+            final parsedTime = DateTime.tryParse(m['scheduledAt']?.toString() ?? '');
+            if (parsedTime != null) {
+              syncedMeeting = BarakahRoomMeeting(
+                meetingId: m['id']?.toString() ?? m['_id']?.toString(),
+                scheduledAt: parsedTime,
+                meetingTitle: 'Halal Family Introduction & Discussion',
+                chaperoneName: m['waliName']?.toString() ?? 'Guardian',
+                isConfirmed: m['isInvitationAccepted'] == true || true,
+              );
+            }
+          }
+
+          final Set<String> syncedNikahTasks =
+              (data['completedNikahTasks'] as List?)
+                      ?.map((e) => e.toString())
+                      .toSet() ??
+                  conn.completedNikahTasks;
+
           _connections[matchId] = conn.copyWith(
             currentStage: mappedStage,
             completedTopics: completedTopics,
+            completedNikahTasks: syncedNikahTasks,
             topicDetails: topicDetailsMap,
             stageHistory: stageHistory,
+            barakahMeeting: syncedMeeting,
             daysInCurrentStage: data['daysInCurrentStage'] as int? ?? conn.daysInCurrentStage,
             totalJourneyDays: data['totalDaysInJourney'] as int? ?? conn.totalJourneyDays,
             isMyStageApproved: data['isMyStageApproved'] == true,
@@ -238,35 +295,189 @@ class RoadmapController extends ChangeNotifier {
     return newConn;
   }
 
-  /// Advance to a specific stage
-  Future<void> advanceStage(String connectionId, RoadmapStage nextStage) async {
-    final conn = _connections[connectionId];
-    if (conn == null) return;
-
-    _connections[connectionId] = conn.copyWith(
-      currentStage: nextStage,
-      updatedAt: DateTime.now(),
-      status: nextStage == RoadmapStage.moveTowardNikah
-          ? SeriousConnectionStatus.completed
-          : conn.status,
-    );
-    notifyListeners();
-
-    // Async sync with backend
+  /// Request to start the Nikah Roadmap (sends real-time invite to partner)
+  Future<RoadmapActionResult> requestRoadmapStart(String matchId) async {
     try {
-      await ServiceLocator.networkCaller.postRequest(
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.roadmapRequestStart(matchId),
+      );
+      if (res.isSuccess && res.data != null) {
+        final data = res.data!['data'] ?? res.data!;
+        final status = data['roadmapStatus']?.toString() ?? 'PENDING_ACCEPTANCE';
+        if (status == 'ACTIVE') {
+          return const RoadmapActionResult(
+            success: true,
+            advancedToNextStage: true,
+            message: 'Nikah Roadmap is now active!',
+          );
+        }
+        return const RoadmapActionResult(
+          success: true,
+          advancedToNextStage: false,
+          message: 'Invitation sent! Waiting for your match to accept.',
+        );
+      }
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Could not send Nikah Roadmap request.',
+      );
+    } catch (_) {
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Could not reach server. Please try again.',
+      );
+    }
+  }
+
+  /// Respond to a partner's Nikah Roadmap start request ('ACCEPT' or 'DECLINE')
+  Future<RoadmapActionResult> respondRoadmapStart(
+    String matchId, {
+    required bool accept,
+  }) async {
+    try {
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.roadmapRespondStart(matchId),
+        body: {'action': accept ? 'ACCEPT' : 'DECLINE'},
+      );
+      if (res.isSuccess && res.data != null) {
+        if (accept) {
+          return const RoadmapActionResult(
+            success: true,
+            advancedToNextStage: true,
+            message: 'Nikah Roadmap started together!',
+          );
+        }
+        return const RoadmapActionResult(
+          success: true,
+          advancedToNextStage: false,
+          message: 'Response sent. You can start whenever you feel ready.',
+        );
+      }
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Could not send response. Please try again.',
+      );
+    } catch (_) {
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Could not reach server. Please try again.',
+      );
+    }
+  }
+
+  /// Advance to a specific stage by approving the current stage on the server.
+  /// Both partners must approve on the backend before `currentStage` advances.
+  Future<RoadmapActionResult> advanceStage(String connectionId, RoadmapStage nextStage) async {
+    final conn = _connections[connectionId];
+    if (conn == null) {
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Connection not found. Please refresh and try again.',
+      );
+    }
+
+    // nextStage is the target stage (e.g. Stage 2); approve the stage being completed (Stage 1)
+    final stageToApprove = nextStage.stageNumber > 1
+        ? RoadmapStage.values.firstWhere(
+            (s) => s.stageNumber == nextStage.stageNumber - 1,
+            orElse: () => conn.currentStage,
+          )
+        : conn.currentStage;
+
+    try {
+      final response = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
         endpoint: ApiEndpoints.roadmapApprove(connectionId),
         body: {
-          'stage': nextStage.name,
+          'stage': stageToApprove.name,
         },
       );
-    } catch (_) {}
+
+      if (response.isSuccess && response.data != null) {
+        final data = response.data!['data'] ?? response.data!;
+        final String? serverStageKey = data['currentStage']?.toString();
+        final RoadmapStage serverStage = serverStageKey != null
+            ? _mapBackendStage(serverStageKey)
+            : conn.currentStage;
+        final bool advanced = data['advancedToNextStage'] == true ||
+            data['alreadyCompleted'] == true ||
+            serverStage.stageNumber > conn.currentStage.stageNumber;
+
+        final latest = _connections[connectionId] ?? conn;
+        _connections[connectionId] = latest.copyWith(
+          currentStage: serverStage,
+          isMyStageApproved: advanced ? false : true,
+          isPartnerStageApproved: advanced ? false : latest.isPartnerStageApproved,
+          partnerApprovalStatus: advanced ? 'NEITHER_APPROVED' : 'WAITING_FOR_PARTNER',
+          updatedAt: DateTime.now(),
+          status: serverStage == RoadmapStage.moveTowardNikah
+              ? SeriousConnectionStatus.completed
+              : latest.status,
+        );
+        notifyListeners();
+
+        // Refresh full roadmap details from server to keep stage history & flags in sync
+        fetchRoadmapProgress(connectionId);
+
+        if (advanced) {
+          return RoadmapActionResult(
+            success: true,
+            advancedToNextStage: true,
+            message: 'Both partners agreed! Moving to Stage ${serverStage.stageNumber}: ${serverStage.title}.',
+          );
+        }
+        return RoadmapActionResult(
+          success: true,
+          advancedToNextStage: false,
+          message: 'Your approval is saved! Waiting for ${conn.partnerName} to agree before advancing.',
+        );
+      }
+
+      return RoadmapActionResult(
+        success: false,
+        message: response.message ?? 'Failed to save stage approval. Please try again.',
+      );
+    } catch (_) {
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Could not connect to server. Failed to save stage approval.',
+      );
+    }
+  }
+
+  RoadmapStage _mapBackendStage(String backendStage) {
+    switch (backendStage) {
+      case 'STAGE_1_INTRO':
+      case 'match':
+        return RoadmapStage.match;
+      case 'STAGE_2_VALUES':
+      case 'understand':
+        return RoadmapStage.understand;
+      case 'STAGE_3_LIFESTYLE':
+      case 'confirmIntent':
+        return RoadmapStage.confirmIntent;
+      case 'STAGE_4_DEEP_TOPICS':
+      case 'talkSeriously':
+        return RoadmapStage.talkSeriously;
+      case 'STAGE_5_WALI_INVOLVEMENT':
+      case 'marriageCheckpoint':
+        return RoadmapStage.marriageCheckpoint;
+      case 'STAGE_6_FAMILY_MEETING':
+      case 'involveFamily':
+        return RoadmapStage.involveFamily;
+      case 'STAGE_7_FINAL_COMMITMENT':
+      case 'moveTowardNikah':
+        return RoadmapStage.moveTowardNikah;
+      default:
+        return RoadmapStage.match;
+    }
   }
 
   /// Toggle or set completion of Stage 4 topics
-  Future<void> toggleTopicCompletion(String connectionId, Stage4Topic topic) async {
+  Future<RoadmapActionResult> toggleTopicCompletion(String connectionId, Stage4Topic topic) async {
     final conn = _connections[connectionId];
-    if (conn == null) return;
+    if (conn == null) {
+      return const RoadmapActionResult(success: false, message: 'Connection not found.');
+    }
 
     final updated = Set<Stage4Topic>.from(conn.completedTopics);
     if (updated.contains(topic)) {
@@ -281,31 +492,83 @@ class RoadmapController extends ChangeNotifier {
     );
     notifyListeners();
 
-    // Async sync with backend
     try {
-      await ServiceLocator.networkCaller.postRequest(
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
         endpoint: ApiEndpoints.roadmapTopicToggle(connectionId),
         body: {
           'topic': topic.name,
         },
       );
-    } catch (_) {}
+      if (res.isSuccess) {
+        fetchRoadmapProgress(connectionId);
+        return const RoadmapActionResult(success: true);
+      }
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Failed to save topic status. Please try again.',
+      );
+    } catch (_) {
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Save failed. Please check your connection and try again.',
+      );
+    }
   }
 
-  /// Run compatibility re-check (unlocked after 8 topics completed)
-  void recheckCompatibility(String connectionId) {
+  /// Run compatibility re-check on backend (unlocked after 8 topics completed)
+  Future<RoadmapActionResult> recheckCompatibility(String connectionId) async {
     final conn = _connections[connectionId];
-    if (conn == null) return;
+    if (conn == null) {
+      return const RoadmapActionResult(success: false, message: 'Connection not found.');
+    }
 
-    _connections[connectionId] = conn.copyWith(
-      hasRecheckedCompatibility: true,
-      updatedAt: DateTime.now(),
-    );
-    notifyListeners();
+    try {
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.roadmapRecalculate(connectionId),
+      );
+      if (res.isSuccess && res.data != null) {
+        final data = res.data!['data'] ?? res.data!;
+        final int prev = (data['previousScore'] as num?)?.toInt() ?? 80;
+        final int next = (data['newScore'] as num?)?.toInt() ?? prev;
+        final int delta = (data['delta'] as num?)?.toInt() ?? (next - prev);
+        final List<String> explanations = (data['explanations'] as List?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            [];
+
+        _connections[connectionId] = conn.copyWith(
+          hasRecheckedCompatibility: true,
+          previousCompatibilityScore: prev,
+          compatibilityScore: next,
+          compatibilityExplanations: explanations,
+          updatedAt: DateTime.now(),
+        );
+        notifyListeners();
+
+        final sign = delta >= 0 ? '+' : '';
+        return RoadmapActionResult(
+          success: true,
+          message: 'Compatibility updated: $prev% → $next% ($sign$delta%)',
+        );
+      }
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Could not recalculate compatibility.',
+      );
+    } catch (_) {
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Could not reach server to recalculate compatibility.',
+      );
+    }
   }
 
   /// Submit private intent reflection (Stage 3)
-  Future<void> submitPrivateIntent(
+  Future<RoadmapActionResult> submitPrivateIntent(
     String connectionId, {
     required NikahTimeline timeline,
     required String intentAnswer,
@@ -317,20 +580,35 @@ class RoadmapController extends ChangeNotifier {
     );
     notifyListeners();
 
-    // Async sync with backend
     try {
-      await ServiceLocator.networkCaller.postRequest(
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
         endpoint: ApiEndpoints.roadmapReflection(connectionId),
         body: {
           'nikahTimeline': timeline.name,
           'intentAnswer': intentAnswer,
         },
       );
-    } catch (_) {}
+      if (res.isSuccess) {
+        return const RoadmapActionResult(success: true);
+      }
+      _privateReflections[connectionId] = current;
+      notifyListeners();
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Failed to save your private reflection.',
+      );
+    } catch (_) {
+      _privateReflections[connectionId] = current;
+      notifyListeners();
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Save failed. Could not reach the server.',
+      );
+    }
   }
 
   /// Submit private Stage 5 marriage checkpoint readiness
-  Future<void> submitPrivateCheckpoint(
+  Future<RoadmapActionResult> submitPrivateCheckpoint(
     String connectionId, {
     required bool isReady,
     String? reflectionNote,
@@ -342,22 +620,39 @@ class RoadmapController extends ChangeNotifier {
     );
     notifyListeners();
 
-    // Async sync with backend
     try {
-      await ServiceLocator.networkCaller.postRequest(
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
         endpoint: ApiEndpoints.roadmapReflection(connectionId),
         body: {
           'isReadyForFamily': isReady,
           'notes': reflectionNote,
         },
       );
-    } catch (_) {}
+      if (res.isSuccess) {
+        return const RoadmapActionResult(success: true);
+      }
+      _privateReflections[connectionId] = current;
+      notifyListeners();
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Failed to save your checkpoint readiness.',
+      );
+    } catch (_) {
+      _privateReflections[connectionId] = current;
+      notifyListeners();
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Save failed. Could not reach the server.',
+      );
+    }
   }
 
   /// Pause the Roadmap
-  Future<void> pauseRoadmap(String connectionId, {String? reasonNote}) async {
+  Future<RoadmapActionResult> pauseRoadmap(String connectionId, {String? reasonNote}) async {
     final conn = _connections[connectionId];
-    if (conn == null) return;
+    if (conn == null) {
+      return const RoadmapActionResult(success: false, message: 'Connection not found.');
+    }
 
     _connections[connectionId] = conn.copyWith(
       status: SeriousConnectionStatus.paused,
@@ -368,19 +663,37 @@ class RoadmapController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await ServiceLocator.networkCaller.postRequest(
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
         endpoint: ApiEndpoints.roadmapPause(connectionId),
         body: {
           'reason': reasonNote,
         },
       );
-    } catch (_) {}
+      if (res.isSuccess) {
+        return const RoadmapActionResult(success: true);
+      }
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Failed to pause roadmap.',
+      );
+    } catch (_) {
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Save failed. Could not pause roadmap.',
+      );
+    }
   }
 
   /// Resume the Roadmap after pause
-  Future<void> resumeRoadmap(String connectionId) async {
+  Future<RoadmapActionResult> resumeRoadmap(String connectionId) async {
     final conn = _connections[connectionId];
-    if (conn == null) return;
+    if (conn == null) {
+      return const RoadmapActionResult(success: false, message: 'Connection not found.');
+    }
 
     _connections[connectionId] = conn.copyWith(
       status: SeriousConnectionStatus.active,
@@ -391,16 +704,37 @@ class RoadmapController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await ServiceLocator.networkCaller.postRequest(
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
         endpoint: ApiEndpoints.roadmapPause(connectionId),
       );
-    } catch (_) {}
+      if (res.isSuccess) {
+        return const RoadmapActionResult(success: true);
+      }
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Failed to resume roadmap.',
+      );
+    } catch (_) {
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Save failed. Could not resume roadmap.',
+      );
+    }
   }
 
-  /// End connection with optional private reason
-  void endConnection(String connectionId, {required String privateReason}) {
+  /// End connection with optional private reason (persisted via /matching/unmatch)
+  Future<RoadmapActionResult> endConnection(
+    String connectionId, {
+    required String privateReason,
+  }) async {
     final conn = _connections[connectionId];
-    if (conn == null) return;
+    if (conn == null) {
+      return const RoadmapActionResult(success: false, message: 'Connection not found.');
+    }
 
     final current = _privateReflections[connectionId] ?? const PrivateUserReflection();
     _privateReflections[connectionId] = current.copyWith(
@@ -412,6 +746,37 @@ class RoadmapController extends ChangeNotifier {
       updatedAt: DateTime.now(),
     );
     notifyListeners();
+
+    try {
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.unmatch,
+        body: {
+          'matchId': connectionId,
+          if (privateReason.trim().isNotEmpty) 'reason': privateReason.trim(),
+        },
+      );
+      if (res.isSuccess) {
+        return const RoadmapActionResult(
+          success: true,
+          message: 'Connection ended respectfully.',
+        );
+      }
+      _connections[connectionId] = conn;
+      _privateReflections[connectionId] = current;
+      notifyListeners();
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Failed to end connection.',
+      );
+    } catch (_) {
+      _connections[connectionId] = conn;
+      _privateReflections[connectionId] = current;
+      notifyListeners();
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Could not reach server to end connection.',
+      );
+    }
   }
 
   /// Invite Wali or Family Chaperone (can be done at ANY stage)
@@ -439,14 +804,17 @@ class RoadmapController extends ChangeNotifier {
   }
 
   /// Schedule Barakah Room meeting
-  Future<void> scheduleBarakahMeeting(
+  Future<RoadmapActionResult> scheduleBarakahMeeting(
     String connectionId, {
     required DateTime scheduledTime,
     required String chaperoneName,
+    String? waliEmail,
     String? note,
   }) async {
     final conn = _connections[connectionId];
-    if (conn == null) return;
+    if (conn == null) {
+      return const RoadmapActionResult(success: false, message: 'Connection not found.');
+    }
 
     final meeting = BarakahRoomMeeting(
       scheduledAt: scheduledTime,
@@ -462,24 +830,100 @@ class RoadmapController extends ChangeNotifier {
     );
     notifyListeners();
 
-    // Async sync with backend
     try {
-      await ServiceLocator.networkCaller.postRequest(
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
         endpoint: ApiEndpoints.roadmapBarakahSchedule,
         body: {
           'matchId': connectionId,
           'scheduledAt': scheduledTime.toIso8601String(),
           'waliName': chaperoneName,
-          'agendaNote': note,
+          if (waliEmail != null && waliEmail.trim().isNotEmpty) 'waliEmail': waliEmail.trim(),
+          if (note != null && note.trim().isNotEmpty) 'agendaNote': note.trim(),
         },
       );
-    } catch (_) {}
+      if (res.isSuccess && res.data != null) {
+        final d = res.data!['data'] ?? res.data!;
+        final String? savedMeetingId = d['meeting']?['_id']?.toString() ?? d['meeting']?['id']?.toString();
+        if (savedMeetingId != null) {
+          _connections[connectionId] = conn.copyWith(
+            barakahMeeting: BarakahRoomMeeting(
+              meetingId: savedMeetingId,
+              scheduledAt: scheduledTime,
+              meetingTitle: 'Halal Family Introduction & Discussion',
+              chaperoneName: chaperoneName,
+              agendaNote: note ?? 'Initial respectful family introduction and values conversation.',
+              isConfirmed: true,
+            ),
+            updatedAt: DateTime.now(),
+          );
+          notifyListeners();
+        }
+        return const RoadmapActionResult(
+          success: true,
+          message: 'Barakah Room meeting scheduled!',
+        );
+      }
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Failed to schedule Barakah Room meeting.',
+      );
+    } catch (_) {
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Save failed. Could not schedule meeting.',
+      );
+    }
   }
 
-  /// Toggle real world checklist tasks in Stage 7
-  void toggleNikahTask(String connectionId, String taskId) {
+  /// Fetch Agora join token & channelName for a scheduled Barakah Room meeting
+  Future<Map<String, String>?> getBarakahRoomJoinToken(
+    String matchId,
+    String? meetingId,
+  ) async {
+    try {
+      String? resolvedId = meetingId;
+      if (resolvedId == null || resolvedId.isEmpty) {
+        final progressRes = await ServiceLocator.networkCaller.getRequest<Map<String, dynamic>>(
+          endpoint: ApiEndpoints.roadmap(matchId),
+        );
+        if (progressRes.isSuccess && progressRes.data != null) {
+          final pData = progressRes.data!['data'] ?? progressRes.data!;
+          final List meetings = pData['meetings'] as List? ?? [];
+          if (meetings.isNotEmpty) {
+            resolvedId = meetings.first['id']?.toString() ?? meetings.first['_id']?.toString();
+          }
+        }
+      }
+
+      if (resolvedId == null || resolvedId.isEmpty) {
+        return null;
+      }
+
+      final res = await ServiceLocator.networkCaller.getRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.roadmapBarakahToken(resolvedId),
+      );
+      if (res.isSuccess && res.data != null) {
+        final data = res.data!['data'] ?? res.data!;
+        final channelName = data['channelName']?.toString() ?? '';
+        final token = data['token']?.toString() ?? '';
+        if (channelName.isNotEmpty && token.isNotEmpty) {
+          return {'channelName': channelName, 'token': token};
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Toggle real world checklist tasks in Stage 7 (persisted on server)
+  Future<RoadmapActionResult> toggleNikahTask(String connectionId, String taskId) async {
     final conn = _connections[connectionId];
-    if (conn == null) return;
+    if (conn == null) {
+      return const RoadmapActionResult(success: false, message: 'Connection not found.');
+    }
 
     final updated = Set<String>.from(conn.completedNikahTasks);
     if (updated.contains(taskId)) {
@@ -493,6 +937,29 @@ class RoadmapController extends ChangeNotifier {
       updatedAt: DateTime.now(),
     );
     notifyListeners();
+
+    try {
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.roadmapNikahTaskToggle(connectionId),
+        body: {'taskId': taskId},
+      );
+      if (res.isSuccess) {
+        return const RoadmapActionResult(success: true);
+      }
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Failed to save checklist item.',
+      );
+    } catch (_) {
+      _connections[connectionId] = conn;
+      notifyListeners();
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Save failed. Could not update checklist.',
+      );
+    }
   }
 }
 

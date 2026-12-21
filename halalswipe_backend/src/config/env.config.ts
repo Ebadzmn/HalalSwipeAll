@@ -31,6 +31,26 @@ const envSchema = z.object({
   AGORA_APP_CERTIFICATE: z.string().optional(),
 
   OPENAI_API_KEY: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-3.1-flash-lite'),
+
+  APP_WEB_URL: z.string().default('https://app.halalswipe.com'),
+  RESEND_API_KEY: z.string().optional(),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.string().default('587'),
+  SMTP_SECURE: z.enum(['true', 'false']).default('false'), // true for port 465
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  // Inactivity policy (days). Everything is configurable, nothing is hard-coded in logic.
+  INACTIVE_PUSH_DAYS: z.coerce.number().default(7),
+  INACTIVE_EMAIL_DAYS: z.coerce.number().default(14),
+  INACTIVE_DEMOTE_DAYS: z.coerce.number().default(14),
+  INACTIVE_HIDE_DAYS: z.coerce.number().default(30),
+  MATCH_STALL_DAYS: z.coerce.number().default(14),
+  INACTIVITY_JOB_ENABLED: z.enum(['true', 'false']).default('true'),
+  INACTIVITY_JOB_CRON: z.string().default('0 10 * * *'),
+  READINESS_RETAKE_DAYS: z.coerce.number().default(30),
+  EMAIL_FROM: z.string().default('HalalSwipe <noreply@halalswipe.com>'),
 });
 
 const parseEnv = () => {

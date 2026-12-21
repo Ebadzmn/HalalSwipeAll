@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../widgets/daily_picks_section.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../../core/services/socket_service.dart';
 import '../../../core/utils/app_colors.dart';
 import '../../../core/widgets/custom_button.dart';
 import '../../../core/widgets/loader.dart';
@@ -38,8 +40,10 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    SocketService().connect();
     _controller = HomeController();
     _controller.loadFeed();
+    _controller.loadDaily();
   }
 
   @override
@@ -393,6 +397,11 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   ),
+
+                  if (_controller.dailyMatches.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    DailyPicksSection(matches: _controller.dailyMatches),
+                  ],
 
                   if (_controller.curatedMatches.isNotEmpty) ...[
                     const SizedBox(height: 16),
