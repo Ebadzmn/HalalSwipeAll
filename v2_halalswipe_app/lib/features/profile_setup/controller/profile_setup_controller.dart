@@ -82,6 +82,7 @@ class ProfileSetupController extends ChangeNotifier {
   bool isWaliSupervisionActive = true;
   bool isIncognitoMode = false;
   bool showInDiscovery = true;
+  bool showLastActive = true;
 
   // Step Completion Flags
   bool isBasicInfoDone = false;
@@ -152,6 +153,7 @@ class ProfileSetupController extends ChangeNotifier {
     isWaliSupervisionActive = true;
     isIncognitoMode = false;
     showInDiscovery = true;
+    showLastActive = true;
     isBasicInfoDone = false;
     isLifestyleDone = false;
     isDeenDone = false;
@@ -242,6 +244,9 @@ class ProfileSetupController extends ChangeNotifier {
       if (data['showInDiscovery'] != null) {
         showInDiscovery = data['showInDiscovery'];
       }
+      if (data['showLastActive'] != null) {
+        showLastActive = data['showLastActive'];
+      }
 
       final List completed = data['completedSteps'] ?? [];
       isBasicInfoDone = completed.contains('basic_info') || (data['wizardStepCompleted'] ?? 0) >= 1;
@@ -289,11 +294,13 @@ class ProfileSetupController extends ChangeNotifier {
     bool? isBlurred,
     bool? isIncognito,
     bool? isDiscoveryVisible,
+    bool? isLastActiveVisible,
   }) async {
     if (isWaliActive != null) isWaliSupervisionActive = isWaliActive;
     if (isBlurred != null) isPhotoBlurred = isBlurred;
     if (isIncognito != null) isIncognitoMode = isIncognito;
     if (isDiscoveryVisible != null) showInDiscovery = isDiscoveryVisible;
+    if (isLastActiveVisible != null) showLastActive = isLastActiveVisible;
     notifyListeners();
 
     try {
@@ -302,6 +309,7 @@ class ProfileSetupController extends ChangeNotifier {
         'blurredPhotos': isPhotoBlurred,
         'isIncognitoMode': isIncognitoMode,
         'showInDiscovery': showInDiscovery,
+        'showLastActive': showLastActive,
       });
       return res.isSuccess;
     } catch (_) {

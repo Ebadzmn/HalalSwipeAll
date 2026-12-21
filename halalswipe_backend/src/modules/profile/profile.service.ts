@@ -349,6 +349,9 @@ export class ProfileService {
     if (data.showInDiscovery !== undefined) {
       updatePayload.showInDiscovery = data.showInDiscovery;
     }
+    if (data.showLastActive !== undefined) {
+      updatePayload.showLastActive = data.showLastActive;
+    }
     if (data.blurredPhotos !== undefined) {
       updatePayload.blurredPhotos = data.blurredPhotos;
     }

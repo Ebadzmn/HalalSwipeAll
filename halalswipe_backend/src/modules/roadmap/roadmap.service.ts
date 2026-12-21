@@ -3,8 +3,13 @@ import { Match, Profile, RoadmapProgress, BarakahMeeting, RoadmapStage, ITopicDe
 import { NotFoundError } from '../../common/errors/not-found.error';
 import { BadRequestError } from '../../common/errors/bad-request.error';
 import { ForbiddenError } from '../../common/errors/forbidden.error';
+import { ErrorCodes } from '../../common/constants/error-codes';
 import { RoadmapDetails, Stage4TopicKey, TopicProgressDetail, StageHistoryItem } from './roadmap.interface';
 import { getIO } from '../../sockets/socket.server';
+import { resolveDisplayPhotos } from '../../common/utils/profile-fields';
+import { CompatibilityJourneyService } from './compatibility-journey.service';
+
+const journeyService = new CompatibilityJourneyService();
 
 const STAGE_ORDER: RoadmapStage[] = [
   'STAGE_1_INTRO',
@@ -199,6 +204,8 @@ export class RoadmapService {
 
     return {
       matchId: match._id.toString(),
+      roadmapStatus: match.roadmapStatus || 'NOT_STARTED',
+      roadmapInitiatedBy: match.roadmapInitiatedBy?.toString() || null,
       currentStage: match.currentStage,
       currentStageNumber: currentStageIndex + 1,
       status: isMatchCompleted ? 'completed' : 'active',
@@ -208,6 +215,8 @@ export class RoadmapService {
       isPartnerStageApproved,
       partnerApprovalStatus,
       completedTopics: agreedTopics.length > 0 ? agreedTopics : legacyCompletedTopics,
+      completedNikahTasks:
+        progressList.find((p) => p.stage === 'STAGE_7_FINAL_COMMITMENT')?.completedTopics || [],
       totalTopics: 8,
       topicDetails,
       stageHistory,
@@ -230,10 +239,172 @@ export class RoadmapService {
     };
   }
 
+  async requestRoadmapStart(userId: string, matchId: string) {
+    const match = await this.getAuthorizedMatch(userId, matchId);
+    const isUser1 = match.user1Id.toString() === userId;
+    const partnerId = isUser1 ? match.user2Id.toString() : match.user1Id.toString();
+
+    if (match.roadmapStatus === 'ACTIVE') {
+      return {
+        matchId: match._id.toString(),
+        roadmapStatus: 'ACTIVE',
+        roadmapInitiatedBy: match.roadmapInitiatedBy?.toString() || userId,
+        currentStage: match.currentStage,
+      };
+    }
+
+    // If partner already initiated and this user also requests start, mutually activate!
+    if (
+      match.roadmapStatus === 'PENDING_ACCEPTANCE' &&
+      match.roadmapInitiatedBy &&
+      match.roadmapInitiatedBy.toString() !== userId
+    ) {
+      return this.respondRoadmapStart(userId, matchId, 'ACCEPT');
+    }
+
+    match.roadmapStatus = 'PENDING_ACCEPTANCE';
+    match.roadmapInitiatedBy = new mongoose.Types.ObjectId(userId);
+    match.roadmapRequestedAt = new Date();
+    await match.save();
+
+    try {
+      const initiatorProfile = await Profile.findOne({ userId })
+        .select('fullName photos liveSelfieImage')
+        .lean();
+      const photos = resolveDisplayPhotos(
+        initiatorProfile?.photos,
+        initiatorProfile?.liveSelfieImage,
+      );
+      const io = getIO();
+      io.to(`user:${partnerId}`).emit('roadmap_start_requested', {
+        matchId: match._id.toString(),
+        initiatorId: userId,
+        initiatorName: initiatorProfile?.fullName || 'Your Match',
+        initiatorPhoto: photos[0] || '',
+      });
+    } catch {
+      // Socket.io may not be initialized in isolated tests
+    }
+
+    return {
+      matchId: match._id.toString(),
+      roadmapStatus: 'PENDING_ACCEPTANCE',
+      roadmapInitiatedBy: userId,
+      currentStage: match.currentStage,
+    };
+  }
+
+  async respondRoadmapStart(
+    userId: string,
+    matchId: string,
+    action: 'ACCEPT' | 'DECLINE',
+  ) {
+    const match = await this.getAuthorizedMatch(userId, matchId);
+
+    if (match.roadmapStatus === 'ACTIVE') {
+      return {
+        matchId: match._id.toString(),
+        roadmapStatus: 'ACTIVE',
+        currentStage: match.currentStage,
+      };
+    }
+
+    if (
+      match.roadmapInitiatedBy &&
+      match.roadmapInitiatedBy.toString() === userId
+    ) {
+      throw new BadRequestError('Waiting for your partner to respond to your request');
+    }
+
+    const responderProfile = await Profile.findOne({ userId })
+      .select('fullName photos liveSelfieImage')
+      .lean();
+    const responderPhotos = resolveDisplayPhotos(
+      responderProfile?.photos,
+      responderProfile?.liveSelfieImage,
+    );
+    const initiatorId = match.roadmapInitiatedBy?.toString();
+
+    if (action === 'ACCEPT') {
+      match.roadmapStatus = 'ACTIVE';
+      match.roadmapStartedAt = new Date();
+      match.currentStage = 'STAGE_1_INTRO';
+      match.currentStageStartedAt = new Date();
+      await match.save();
+
+      try {
+        const io = getIO();
+        const payload = {
+          matchId: match._id.toString(),
+          roadmapStatus: 'ACTIVE',
+          currentStage: match.currentStage,
+          acceptedById: userId,
+          acceptedByName: responderProfile?.fullName || 'Your Match',
+          acceptedByPhoto: responderPhotos[0] || '',
+        };
+        io.to(`user:${match.user1Id.toString()}`).emit('roadmap_start_accepted', payload);
+        io.to(`user:${match.user2Id.toString()}`).emit('roadmap_start_accepted', payload);
+      } catch {
+        // Socket.io may not be initialized in isolated tests
+      }
+
+      return {
+        matchId: match._id.toString(),
+        roadmapStatus: 'ACTIVE',
+        currentStage: match.currentStage,
+      };
+    }
+
+    match.roadmapStatus = 'DECLINED';
+    match.roadmapInitiatedBy = undefined;
+    await match.save();
+
+    if (initiatorId) {
+      try {
+        const io = getIO();
+        io.to(`user:${initiatorId}`).emit('roadmap_start_declined', {
+          matchId: match._id.toString(),
+          declinedById: userId,
+          declinedByName: responderProfile?.fullName || 'Your Match',
+        });
+      } catch {}
+    }
+
+    return {
+      matchId: match._id.toString(),
+      roadmapStatus: 'DECLINED',
+      currentStage: match.currentStage,
+    };
+  }
+
   async approveStage(userId: string, matchId: string, stageInput: string, notes?: string, timeline?: string) {
     const match = await this.getAuthorizedMatch(userId, matchId);
 
-    const stageKey = STAGE_NAME_MAP[stageInput] || (stageInput as RoadmapStage);
+    const stageKey = STAGE_NAME_MAP[stageInput];
+    if (!stageKey) {
+      throw new BadRequestError(`Invalid roadmap stage: ${stageInput}`);
+    }
+
+    const currentIdx = STAGE_ORDER.indexOf(match.currentStage);
+    const requestedIdx = STAGE_ORDER.indexOf(stageKey);
+
+    if (requestedIdx > currentIdx) {
+      throw new BadRequestError(
+        `Cannot approve ${stageKey} while match is still on ${match.currentStage}`,
+        ErrorCodes.ROADMAP_STAGE_LOCKED,
+      );
+    }
+
+    if (requestedIdx < currentIdx) {
+      const existingProgress = await RoadmapProgress.findOne({ matchId, stage: stageKey });
+      return {
+        progress: existingProgress,
+        currentStage: match.currentStage,
+        advancedToNextStage: false,
+        alreadyCompleted: true,
+      };
+    }
+
     const isUser1 = match.user1Id.toString() === userId;
     const partnerId = isUser1 ? match.user2Id.toString() : match.user1Id.toString();
 
@@ -309,7 +480,12 @@ export class RoadmapService {
       });
     } catch (_) {}
 
-    return progress;
+    return {
+      progress,
+      currentStage: match.currentStage,
+      advancedToNextStage,
+      alreadyCompleted: false,
+    };
   }
 
   async toggleTopic(userId: string, matchId: string, topic: Stage4TopicKey, statusInput?: 'PENDING' | 'DISCUSSING' | 'AGREED', notes?: string) {
@@ -448,6 +624,46 @@ export class RoadmapService {
     return {
       success: true,
       message: 'Private reflection saved securely',
+    };
+  }
+
+  /** Delegates to the guided-topic compatibility engine (see compatibility-journey.service.ts). */
+  async recalculateCompatibility(userId: string, matchId: string) {
+    return journeyService.recalculateForUser(userId, matchId);
+  }
+
+  async toggleNikahTask(userId: string, matchId: string, taskId: string) {
+    if (!taskId || typeof taskId !== 'string') {
+      throw new BadRequestError('taskId is required');
+    }
+    await this.getAuthorizedMatch(userId, matchId);
+
+    let progress = await RoadmapProgress.findOne({
+      matchId,
+      stage: 'STAGE_7_FINAL_COMMITMENT',
+    });
+
+    if (!progress) {
+      progress = await RoadmapProgress.create({
+        matchId,
+        stage: 'STAGE_7_FINAL_COMMITMENT',
+        stageStartedAt: new Date(),
+        completedTopics: [taskId],
+      });
+    } else {
+      const current = new Set(progress.completedTopics || []);
+      if (current.has(taskId)) {
+        current.delete(taskId);
+      } else {
+        current.add(taskId);
+      }
+      progress.completedTopics = Array.from(current);
+      await progress.save();
+    }
+
+    return {
+      matchId,
+      completedNikahTasks: progress.completedTopics || [],
     };
   }
 

@@ -150,9 +150,13 @@ class Stage2UnderstandView extends StatelessWidget {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () {
-                controller.advanceStage(connection.connectionId, RoadmapStage.confirmIntent);
-                onContinue();
+              onPressed: () async {
+                final result = await controller.advanceStage(connection.connectionId, RoadmapStage.confirmIntent);
+                if (!context.mounted) return;
+                showRoadmapResultSnackBar(context, result);
+                if (result.success && result.advancedToNextStage) {
+                  onContinue();
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryBurgundy,

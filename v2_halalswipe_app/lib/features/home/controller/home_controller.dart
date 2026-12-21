@@ -5,6 +5,30 @@ import '../../../routes/app_routes.dart';
 import '../../messages/data/matching_repository.dart';
 import '../../profile_setup/controller/profile_setup_controller.dart';
 
+class CompatibilityReason {
+  final String label;
+  final double points;
+  final double max;
+  final String status; // strong | partial | low
+  final String note;
+
+  const CompatibilityReason({
+    required this.label,
+    required this.points,
+    required this.max,
+    required this.status,
+    required this.note,
+  });
+
+  factory CompatibilityReason.fromJson(Map<String, dynamic> json) => CompatibilityReason(
+        label: json['label']?.toString() ?? '',
+        points: (json['points'] as num?)?.toDouble() ?? 0,
+        max: (json['max'] as num?)?.toDouble() ?? 0,
+        status: json['status']?.toString() ?? 'partial',
+        note: json['note']?.toString() ?? '',
+      );
+}
+
 class MatchProfile {
   final String id;
   final String userId;
@@ -25,6 +49,7 @@ class MatchProfile {
   final List<String> interests;
   final bool isVerified;
   final bool isWaliInvolved;
+  final bool isPhotoBlurred;
   final String height;
   final String ethnicity;
   final String diet;
@@ -35,6 +60,11 @@ class MatchProfile {
   final double? distanceMiles;
   final List<Map<String, String>> icebreakers;
   final List<String> dealbreakers;
+  final List<CompatibilityReason> compatibilityReasons;
+  final List<String> conversationStarters;
+  final bool verifiedIntent;
+  final String? activityLabel;
+  final String? readinessLevel;
 
   const MatchProfile({
     required this.id,
@@ -56,6 +86,7 @@ class MatchProfile {
     required this.interests,
     this.isVerified = true,
     this.isWaliInvolved = true,
+    this.isPhotoBlurred = false,
     this.height = '5\'7" (170 cm)',
     this.ethnicity = 'South Asian / Arab / Somali',
     this.diet = 'Strictly Halal & Zabiha Only',
@@ -83,6 +114,11 @@ class MatchProfile {
       'Smoking / Vaping / Shisha',
       'Disrespectful communication or lack of family involvement',
     ],
+    this.compatibilityReasons = const [],
+    this.conversationStarters = const [],
+    this.verifiedIntent = false,
+    this.activityLabel,
+    this.readinessLevel,
   });
 
   factory MatchProfile.fromJson(Map<String, dynamic> json) {
@@ -192,6 +228,7 @@ class MatchProfile {
       interests: interestsList,
       isVerified: verified || json['isSelfieVerified'] == true,
       isWaliInvolved: json['waliInvolvement'] != null || json['waliName'] != null,
+      isPhotoBlurred: json['blurredPhotos'] == true || json['isPhotoBlurred'] == true,
       height: json['heightCm'] != null ? '${json['heightCm']} cm' : '5\'7" (170 cm)',
       ethnicity: json['sect']?.toString() ?? 'Sunni',
       diet: json['dietPreference']?.toString() ?? (json['eatsHalalStrictly'] == true ? 'Strictly Halal' : 'Halal Preferred'),
@@ -201,6 +238,18 @@ class MatchProfile {
       distanceText: json['distanceText']?.toString() ?? '',
       distanceMiles: json['distanceMiles'] != null ? (json['distanceMiles'] as num).toDouble() : null,
       dealbreakers: dealbreakerList,
+      compatibilityReasons: json['compatibilityReasons'] is List
+          ? (json['compatibilityReasons'] as List)
+              .whereType<Map>()
+              .map((e) => CompatibilityReason.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : const [],
+      conversationStarters: json['conversationStarters'] is List
+          ? (json['conversationStarters'] as List).map((e) => e.toString()).toList()
+          : const [],
+      verifiedIntent: json['verifiedIntent'] == true,
+      activityLabel: json['activityLabel']?.toString(),
+      readinessLevel: json['readinessLevel']?.toString(),
     );
   }
 }
@@ -222,6 +271,34 @@ class HomeController extends ChangeNotifier {
   List<MatchProfile> get profiles => _profiles;
 
   List<MatchProfile> get curatedMatches => _profiles;
+
+  // Today's curated picks (3-5/day from the backend)
+  List<MatchProfile> _dailyMatches = [];
+  List<MatchProfile> get dailyMatches => _dailyMatches;
+  bool _isDailyLoading = false;
+  bool get isDailyLoading => _isDailyLoading;
+
+  Future<void> loadDaily() async {
+    _isDailyLoading = true;
+    notifyListeners();
+    try {
+      final res = await _matchingRepo.getDailyMatches();
+      if (res.isSuccess && res.data != null) {
+        final data = res.data!['data'] ?? res.data!;
+        final List list = data['matches'] ?? [];
+        _dailyMatches = list
+            .map((item) => MatchProfile.fromJson(Map<String, dynamic>.from(item)))
+            .toList();
+      } else {
+        _dailyMatches = [];
+      }
+    } catch (_) {
+      _dailyMatches = [];
+    } finally {
+      _isDailyLoading = false;
+      notifyListeners();
+    }
+  }
 
   int _currentIndex = 0;
   int get currentIndex => _currentIndex;

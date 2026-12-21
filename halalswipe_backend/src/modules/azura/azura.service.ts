@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { AzuraSession, Profile } from '../../database/models';
-import { AZURA_SYSTEM_PROMPT } from './azura.prompts';
+import { AZURA_SYSTEM_PROMPT, AZURA_RULES } from './azura.prompts';
 import { env } from '../../config/env.config';
 
 export class AzuraService {
@@ -54,7 +54,7 @@ export class AzuraService {
         targetProfileId: targetProfileId && mongoose.Types.ObjectId.isValid(targetProfileId) ? targetProfileId : undefined,
         category,
         messages: [
-          { role: 'system', content: `${AZURA_SYSTEM_PROMPT}\n${profileContext}` },
+          { role: 'system', content: `${AZURA_SYSTEM_PROMPT}\n${AZURA_RULES}\n${profileContext}` },
           { role: 'user', content: prompt },
         ],
       });
@@ -64,7 +64,19 @@ export class AzuraService {
     }
 
     // Generate intelligent advice
-    const { reply, actionSuggestions } = await this.generateResponse(prompt, profileContext, targetProfile);
+    const systemText =
+      session.messages.find((m) => m.role === 'system')?.content ||
+      `${AZURA_SYSTEM_PROMPT}\n${AZURA_RULES}\n${profileContext}`;
+    const history = session.messages.filter((m) => m.role !== 'system').slice(-20);
+
+    let result: { reply: string; actionSuggestions: string[] };
+    try {
+      result = await this.callGemini(systemText, history);
+    } catch (err) {
+      console.error('Azura Gemini error, using fallback:', (err as Error).message);
+      result = await this.generateResponse(prompt, profileContext, targetProfile);
+    }
+    const { reply, actionSuggestions } = result;
 
     session.messages.push({
       role: 'assistant',
@@ -96,6 +108,70 @@ export class AzuraService {
 
   async clearSession(userId: string, sessionId: string) {
     return AzuraSession.findOneAndDelete({ _id: sessionId, userId });
+  }
+
+  private async callGemini(
+    systemText: string,
+    history: Array<{ role: string; content: string }>,
+  ): Promise<{ reply: string; actionSuggestions: string[] }> {
+    if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY not set');
+
+    // Gemini requires the conversation to start with a user turn
+    const trimmed = [...history];
+    while (trimmed.length && trimmed[0].role !== 'user') trimmed.shift();
+
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents: trimmed.map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }],
+      })),
+      generationConfig: {
+        temperature: 0.7,
+        maxOutputTokens: 4096,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            reply: { type: 'STRING' },
+            actionSuggestions: { type: 'ARRAY', items: { type: 'STRING' } },
+          },
+          required: ['reply', 'actionSuggestions'],
+        },
+      },
+    });
+
+    // Primary model first, then a backup; one quick retry on overload/rate-limit
+    const models = [env.GEMINI_MODEL, 'gemini-3-flash-preview', 'gemini-3.5-flash'].filter((m, i, a) => a.indexOf(m) === i);
+    let res: Response | undefined;
+    let lastErr = '';
+    outer: for (const model of models) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+          signal: AbortSignal.timeout(12000),
+          body,
+        });
+        if (res.ok) break outer;
+        lastErr = `Gemini ${model} HTTP ${res.status}: ${(await res.text()).slice(0, 150)}`;
+        if (res.status !== 503 && res.status !== 429) break; // not transient: try next model
+        await new Promise((r) => setTimeout(r, 800));
+      }
+    }
+    if (!res || !res.ok) throw new Error(lastErr);
+
+    const data: any = await res.json();
+    const text = data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('');
+    if (!text) throw new Error('Empty Gemini response');
+    const parsed = JSON.parse(text);
+    if (!parsed.reply) throw new Error('Malformed Gemini response');
+    return {
+      reply: String(parsed.reply),
+      actionSuggestions: Array.isArray(parsed.actionSuggestions)
+        ? parsed.actionSuggestions.map(String).slice(0, 4)
+        : [],
+    };
   }
 
   private async generateResponse(

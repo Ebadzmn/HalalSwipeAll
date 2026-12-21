@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/utils/app_colors.dart';
+import '../../messages/page/messages_page.dart';
+import '../../messages/page/video_call_page.dart';
 import '../controller/roadmap_controller.dart';
 import '../models/roadmap_model.dart';
 import '../widgets/end_connection_dialog.dart';
@@ -27,6 +29,7 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
 
   final _waliNameController = TextEditingController();
   final _waliRelationController = TextEditingController(text: 'Father');
+  final _waliEmailController = TextEditingController();
 
   @override
   void initState() {
@@ -144,9 +147,16 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () {
-                widget.controller.advanceStage(widget.connection.connectionId, RoadmapStage.moveTowardNikah);
-                widget.onContinue();
+              onPressed: () async {
+                final result = await widget.controller.advanceStage(
+                  widget.connection.connectionId,
+                  RoadmapStage.moveTowardNikah,
+                );
+                if (!context.mounted) return;
+                showRoadmapResultSnackBar(context, result);
+                if (result.success && result.advancedToNextStage) {
+                  widget.onContinue();
+                }
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.primaryBurgundy,
@@ -318,6 +328,18 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _waliEmailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(
+                labelText: 'Wali Email Address (for Video Invite)',
+                hintText: 'wali@example.com',
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
             const SizedBox(height: 14),
             SizedBox(
               width: double.infinity,
@@ -410,14 +432,68 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
               title: const Text('Suggested Time: This Friday at 8:00 PM'),
               subtitle: const Text('Tap to confirm slot with Wali notification'),
               trailing: const Icon(Icons.check_circle_outline_rounded),
-              onTap: () {
-                widget.controller.scheduleBarakahMeeting(
+              onTap: () async {
+                final res = await widget.controller.scheduleBarakahMeeting(
                   widget.connection.connectionId,
                   scheduledTime: DateTime.now().add(const Duration(days: 2)),
                   chaperoneName: widget.connection.waliDetails?.name ?? 'Father',
+                  waliEmail: _waliEmailController.text.trim(),
                 );
-                setState(() => _activeStepIndex = 2);
+                if (!context.mounted) return;
+                showRoadmapResultSnackBar(context, res);
+                if (res.success) {
+                  setState(() => _activeStepIndex = 2);
+                }
               },
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final now = DateTime.now();
+                  final pickedDate = await showDatePicker(
+                    context: context,
+                    initialDate: now.add(const Duration(days: 1)),
+                    firstDate: now,
+                    lastDate: now.add(const Duration(days: 90)),
+                  );
+                  if (pickedDate == null || !context.mounted) return;
+                  final pickedTime = await showTimePicker(
+                    context: context,
+                    initialTime: const TimeOfDay(hour: 20, minute: 0),
+                  );
+                  if (pickedTime == null || !context.mounted) return;
+                  final scheduled = DateTime(
+                    pickedDate.year,
+                    pickedDate.month,
+                    pickedDate.day,
+                    pickedTime.hour,
+                    pickedTime.minute,
+                  );
+                  final res = await widget.controller.scheduleBarakahMeeting(
+                    widget.connection.connectionId,
+                    scheduledTime: scheduled,
+                    chaperoneName: widget.connection.waliDetails?.name ?? 'Father',
+                    waliEmail: _waliEmailController.text.trim(),
+                  );
+                  if (!context.mounted) return;
+                  showRoadmapResultSnackBar(context, res);
+                  if (res.success) {
+                    setState(() => _activeStepIndex = 2);
+                  }
+                },
+                icon: const Icon(Icons.calendar_month_rounded, color: AppColors.primaryBurgundy, size: 18),
+                label: const Text(
+                  'Pick Custom Date & Time',
+                  style: TextStyle(color: AppColors.primaryBurgundy, fontWeight: FontWeight.w700),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: AppColors.primaryBurgundy),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
             ),
           ],
           const SizedBox(height: 14),
@@ -523,11 +599,38 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
                 ),
                 const SizedBox(height: 14),
                 ElevatedButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Launching Barakah Room Video Channel with Chaperone...'),
-                        behavior: SnackBarBehavior.floating,
+                  onPressed: () async {
+                    final joinData = await widget.controller.getBarakahRoomJoinToken(
+                      widget.connection.connectionId,
+                      widget.connection.barakahMeeting?.meetingId,
+                    );
+                    if (!context.mounted) return;
+                    if (joinData == null) {
+                      showRoadmapResultSnackBar(
+                        context,
+                        const RoadmapActionResult(
+                          success: false,
+                          message: 'Please schedule a Barakah Room meeting in Step 2 first.',
+                        ),
+                      );
+                      return;
+                    }
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => VideoCallPage(
+                          item: ConversationItem(
+                            id: widget.connection.connectionId,
+                            partnerUserId: widget.connection.partnerId,
+                            name: '${widget.connection.partnerName} & Wali',
+                            avatarUrl: widget.connection.partnerPhoto,
+                            lastMessage: 'Barakah Room',
+                            time: 'Now',
+                            isOnline: true,
+                          ),
+                          isIncoming: true,
+                          incomingChannelName: joinData['channelName'],
+                          incomingToken: joinData['token'],
+                        ),
                       ),
                     );
                   },
@@ -586,9 +689,16 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
             children: [
               TextButton(onPressed: () => setState(() => _activeStepIndex = 3), child: const Text('← Step 4')),
               TextButton(
-                onPressed: () {
-                  widget.controller.advanceStage(widget.connection.connectionId, RoadmapStage.moveTowardNikah);
-                  widget.onContinue();
+                onPressed: () async {
+                  final result = await widget.controller.advanceStage(
+                    widget.connection.connectionId,
+                    RoadmapStage.moveTowardNikah,
+                  );
+                  if (!context.mounted) return;
+                  showRoadmapResultSnackBar(context, result);
+                  if (result.success && result.advancedToNextStage) {
+                    widget.onContinue();
+                  }
                 },
                 child: const Text('Proceed to Stage 7 →', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.primaryBurgundy)),
               ),

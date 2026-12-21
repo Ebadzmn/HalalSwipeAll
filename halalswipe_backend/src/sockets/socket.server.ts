@@ -1,3 +1,4 @@
+import { touchActivity } from '../common/utils/activity.util';
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { env } from '../config/env.config';
@@ -45,6 +46,7 @@ export const initializeSocket = (httpServer: HttpServer): SocketIOServer => {
     // Join user's personal room for direct events/notifications
     if (user?.id) {
       socket.join(`user:${user.id}`);
+      touchActivity(String(user.id));
     }
 
     registerChatSocket(io!, socket);

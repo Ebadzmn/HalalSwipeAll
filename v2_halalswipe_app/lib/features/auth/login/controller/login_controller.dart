@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/services/service_locator.dart';
+import '../../../../core/services/socket_service.dart';
 import '../../../../core/services/storage_service.dart';
 import '../../../../routes/app_routes.dart';
 import '../../../profile/data/user_repository.dart';
@@ -80,6 +81,7 @@ class LoginController extends ChangeNotifier {
         final token = data['tokens']?['accessToken'] ?? data['token'];
         if (token != null) {
           await _storageService.saveToken(token.toString());
+          SocketService().connect();
         }
 
         final userId = userObj?['id'] ?? userObj?['_id'];

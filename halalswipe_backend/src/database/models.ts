@@ -24,6 +24,13 @@ export interface IUser extends Document {
   isPhoneVerified: boolean;
   otpSecret?: string;
   otpExpiresAt?: Date;
+  resetOtpHash?: string;
+  resetOtpExpiresAt?: Date;
+  resetOtpAttempts?: number;
+  resetOtpSentAt?: Date;
+  lastActiveAt?: Date;
+  lastPushReminderAt?: Date;
+  lastEmailReminderAt?: Date;
   refreshToken?: string;
   deviceTokens: string[];
   createdAt: Date;
@@ -40,6 +47,13 @@ const UserSchema = new Schema<IUser>(
     isPhoneVerified: { type: Boolean, default: false },
     otpSecret: { type: String },
     otpExpiresAt: { type: Date },
+    resetOtpHash: { type: String, select: false },
+    resetOtpExpiresAt: { type: Date },
+    resetOtpAttempts: { type: Number, default: 0 },
+    resetOtpSentAt: { type: Date },
+    lastActiveAt: { type: Date, index: true },
+    lastPushReminderAt: { type: Date },
+    lastEmailReminderAt: { type: Date },
     refreshToken: { type: String },
     deviceTokens: { type: [String], default: [] },
   },
@@ -121,6 +135,12 @@ export interface IProfile extends Document {
   isWaliSupervisionActive?: boolean;
   isIncognitoMode?: boolean;
   showInDiscovery?: boolean;
+  showLastActive?: boolean;
+  readinessScore?: number;
+  readinessLevel?: 'EXPLORING' | 'GETTING_READY' | 'READY';
+  readinessCategories?: Record<string, number>;
+  readinessTakenAt?: Date;
+  intentStatement?: string;
   wizardStepCompleted: number;
   isCompleted: boolean;
   completedSteps: string[];
@@ -226,6 +246,12 @@ const ProfileSchema = new Schema<IProfile>(
     isWaliSupervisionActive: { type: Boolean, default: true },
     isIncognitoMode: { type: Boolean, default: false },
     showInDiscovery: { type: Boolean, default: true },
+    showLastActive: { type: Boolean, default: true },
+    readinessScore: { type: Number },
+    readinessLevel: { type: String, enum: ['EXPLORING', 'GETTING_READY', 'READY'] },
+    readinessCategories: { type: Schema.Types.Mixed },
+    readinessTakenAt: { type: Date },
+    intentStatement: { type: String, maxlength: 600 },
     wizardStepCompleted: { type: Number, default: 0 },
     completedSteps: { type: [String], default: [] },
     isCompleted: { type: Boolean, default: false },
@@ -254,14 +280,21 @@ const SwipeSchema = new Schema<ISwipe>(
 SwipeSchema.index({ swiperId: 1, swipedId: 1 }, { unique: true });
 
 // ================= MATCH MODEL =================
+export type RoadmapActivationStatus = 'NOT_STARTED' | 'PENDING_ACCEPTANCE' | 'ACTIVE' | 'DECLINED';
+
 export interface IMatch extends Document {
   user1Id: mongoose.Types.ObjectId;
   user2Id: mongoose.Types.ObjectId;
   status: MatchStatus;
   compatibilityScore: number;
   currentStage: RoadmapStage;
+  roadmapStatus?: RoadmapActivationStatus;
+  roadmapInitiatedBy?: mongoose.Types.ObjectId;
+  roadmapRequestedAt?: Date;
   roadmapStartedAt?: Date;
   currentStageStartedAt?: Date;
+  stalledNotifiedAt?: Date;
+  baseCompatibilityScore?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -272,6 +305,8 @@ const MatchSchema = new Schema<IMatch>(
     user2Id: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     status: { type: String, enum: ['ACTIVE', 'UNMATCHED', 'STAGE_COMPLETED'], default: 'ACTIVE' },
     compatibilityScore: { type: Number, default: 0.0 },
+    stalledNotifiedAt: { type: Date },
+    baseCompatibilityScore: { type: Number },
     currentStage: {
       type: String,
       enum: [
@@ -285,6 +320,13 @@ const MatchSchema = new Schema<IMatch>(
       ],
       default: 'STAGE_1_INTRO',
     },
+    roadmapStatus: {
+      type: String,
+      enum: ['NOT_STARTED', 'PENDING_ACCEPTANCE', 'ACTIVE', 'DECLINED'],
+      default: 'NOT_STARTED',
+    },
+    roadmapInitiatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    roadmapRequestedAt: { type: Date },
     roadmapStartedAt: { type: Date, default: Date.now },
     currentStageStartedAt: { type: Date, default: Date.now },
   },
@@ -386,11 +428,19 @@ RoadmapProgressSchema.index({ matchId: 1, stage: 1 }, { unique: true });
 // ================= BARAKAH MEETING MODEL =================
 export interface IBarakahMeeting extends Document {
   matchId: mongoose.Types.ObjectId;
+  hostUserId?: mongoose.Types.ObjectId;
   channelName: string;
   scheduledAt: Date;
   durationMin: number;
+  waliUserId?: mongoose.Types.ObjectId;
   waliName?: string;
   waliRelationship?: string;
+  waliEmail?: string;
+  waliInviteTokenHash?: string;
+  waliInviteExpiresAt?: Date;
+  waliOtpHash?: string;
+  waliOtpExpiresAt?: Date;
+  waliOtpAttempts: number;
   isInvitationAccepted: boolean;
   agendaNote?: string;
   isCompleted: boolean;
@@ -401,11 +451,19 @@ export interface IBarakahMeeting extends Document {
 const BarakahMeetingSchema = new Schema<IBarakahMeeting>(
   {
     matchId: { type: Schema.Types.ObjectId, ref: 'Match', required: true },
+    hostUserId: { type: Schema.Types.ObjectId, ref: 'User' },
     channelName: { type: String, required: true },
     scheduledAt: { type: Date, required: true },
     durationMin: { type: Number, default: 30 },
+    waliUserId: { type: Schema.Types.ObjectId, ref: 'User' },
     waliName: { type: String },
     waliRelationship: { type: String },
+    waliEmail: { type: String, lowercase: true, trim: true },
+    waliInviteTokenHash: { type: String, select: false },
+    waliInviteExpiresAt: { type: Date },
+    waliOtpHash: { type: String, select: false },
+    waliOtpExpiresAt: { type: Date },
+    waliOtpAttempts: { type: Number, default: 0 },
     isInvitationAccepted: { type: Boolean, default: false },
     agendaNote: { type: String, default: 'Initial respectful family introduction and values conversation.' },
     isCompleted: { type: Boolean, default: false },
@@ -470,6 +528,76 @@ const AzuraSessionSchema = new Schema<IAzuraSession>(
   },
   { timestamps: true },
 );
+
+// ================= GUIDED TOPIC ANSWERS & COMPATIBILITY HISTORY =================
+export interface ITopicAnswer extends Document {
+  matchId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  topicKey: string;
+  answers: Record<string, number>; // questionId -> chosen option index
+  note?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+const TopicAnswerSchema = new Schema<ITopicAnswer>(
+  {
+    matchId: { type: Schema.Types.ObjectId, ref: 'Match', required: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    topicKey: { type: String, required: true },
+    answers: { type: Schema.Types.Mixed, default: {} },
+    note: { type: String, maxlength: 500 },
+  },
+  { timestamps: true },
+);
+TopicAnswerSchema.index({ matchId: 1, topicKey: 1, userId: 1 }, { unique: true });
+
+export interface ICompatibilitySnapshot extends Document {
+  matchId: mongoose.Types.ObjectId;
+  version: number;
+  score: number;
+  baseScore: number;
+  trigger: string;
+  topics: Array<{ topicKey: string; alignment: number; label: string; delta: number }>;
+  warnings: string[];
+  changes: Array<{ topicKey: string; title: string; delta: number; label: string; note: string }>;
+  previousScore: number;
+  summary?: string;
+  createdAt: Date;
+}
+const CompatibilitySnapshotSchema = new Schema<ICompatibilitySnapshot>(
+  {
+    matchId: { type: Schema.Types.ObjectId, ref: 'Match', required: true },
+    version: { type: Number, required: true },
+    score: { type: Number, required: true },
+    baseScore: { type: Number, required: true },
+    previousScore: { type: Number, required: true },
+    trigger: { type: String, default: 'MANUAL' },
+    topics: { type: Schema.Types.Mixed, default: [] },
+    warnings: { type: [String], default: [] },
+    changes: { type: Schema.Types.Mixed, default: [] },
+    summary: { type: String },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } },
+);
+CompatibilitySnapshotSchema.index({ matchId: 1, version: 1 }, { unique: true });
+
+// ================= DAILY CURATED MATCHES =================
+export interface IDailyMatch extends Document {
+  userId: mongoose.Types.ObjectId;
+  dateKey: string; // YYYY-MM-DD in the user's local day
+  profileUserIds: mongoose.Types.ObjectId[];
+  createdAt: Date;
+}
+
+const DailyMatchSchema = new Schema<IDailyMatch>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    dateKey: { type: String, required: true },
+    profileUserIds: { type: [Schema.Types.ObjectId], default: [] },
+  },
+  { timestamps: true },
+);
+DailyMatchSchema.index({ userId: 1, dateKey: 1 }, { unique: true });
 
 // ================= UMMAH FORUM MODELS =================
 export interface IUmmahPost extends Document {
@@ -649,6 +777,12 @@ export const BarakahMeeting: Model<IBarakahMeeting> =
 export const Message: Model<IMessage> = mongoose.models.Message || mongoose.model<IMessage>('Message', MessageSchema);
 export const AzuraSession: Model<IAzuraSession> =
   mongoose.models.AzuraSession || mongoose.model<IAzuraSession>('AzuraSession', AzuraSessionSchema);
+export const TopicAnswer: Model<ITopicAnswer> =
+  mongoose.models.TopicAnswer || mongoose.model<ITopicAnswer>('TopicAnswer', TopicAnswerSchema);
+export const CompatibilitySnapshot: Model<ICompatibilitySnapshot> =
+  mongoose.models.CompatibilitySnapshot || mongoose.model<ICompatibilitySnapshot>('CompatibilitySnapshot', CompatibilitySnapshotSchema);
+export const DailyMatch: Model<IDailyMatch> =
+  mongoose.models.DailyMatch || mongoose.model<IDailyMatch>('DailyMatch', DailyMatchSchema);
 export const UmmahPost: Model<IUmmahPost> =
   mongoose.models.UmmahPost || mongoose.model<IUmmahPost>('UmmahPost', UmmahPostSchema);
 export const UmmahComment: Model<IUmmahComment> =

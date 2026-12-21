@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../readiness/page/readiness_page.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../core/utils/app_colors.dart';
@@ -76,7 +77,18 @@ class _MyProfilePageState extends State<MyProfilePage> {
                 // 2. Profile Completion Progress Card
                 _buildProfileCompletionCard(percent),
 
-                const SizedBox(height: 22),
+                const SizedBox(height: 14),
+                _buildSectionTile(
+                  icon: Icons.verified_outlined,
+                  title: 'Marriage Readiness & Intent Badge',
+                  subtitle: 'Take the quiz and earn your Verified Intent badge',
+                  isDone: false,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ReadinessPage()),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
 
                 // 3. Quick Profile Management Sections
                 Text(
@@ -613,6 +625,23 @@ class _MyProfilePageState extends State<MyProfilePage> {
               value: _controller.isIncognitoMode,
               onChanged: (val) {
                 _controller.updatePrivacySettings(isIncognito: val);
+              },
+            ),
+            const Divider(color: Color(0xFFF1E6EA)),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              activeTrackColor: AppColors.primaryBurgundy,
+              title: Text(
+                'Show When I Was Last Active',
+                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.darkText),
+              ),
+              subtitle: Text(
+                'Others see only a rough label such as "Active this week", never an exact time.',
+                style: GoogleFonts.inter(fontSize: 12, color: AppColors.mutedText),
+              ),
+              value: _controller.showLastActive,
+              onChanged: (val) {
+                _controller.updatePrivacySettings(isLastActiveVisible: val);
               },
             ),
           ],

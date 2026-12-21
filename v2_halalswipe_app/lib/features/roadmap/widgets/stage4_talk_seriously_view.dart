@@ -5,6 +5,8 @@ import '../controller/roadmap_controller.dart';
 import '../models/roadmap_model.dart';
 import '../widgets/end_connection_dialog.dart';
 import '../widgets/pause_roadmap_dialog.dart';
+import 'compatibility_journey_card.dart';
+import 'topic_questions_page.dart';
 
 class Stage4TalkSeriouslyView extends StatefulWidget {
   final SeriousConnection connection;
@@ -24,6 +26,7 @@ class Stage4TalkSeriouslyView extends StatefulWidget {
 
 class _Stage4TalkSeriouslyViewState extends State<Stage4TalkSeriouslyView> {
   Stage4Topic? _expandedTopic;
+  int _journeyVersion = 0; // bump to refresh the compatibility journey card
 
   @override
   Widget build(BuildContext context) {
@@ -126,6 +129,12 @@ class _Stage4TalkSeriouslyViewState extends State<Stage4TalkSeriouslyView> {
                 ),
               ],
             ),
+          ),
+
+          const SizedBox(height: 16),
+          CompatibilityJourneyCard(
+            key: ValueKey('journey_$_journeyVersion'),
+            connectionId: widget.connection.connectionId,
           ),
 
           const SizedBox(height: 20),
@@ -231,8 +240,10 @@ class _Stage4TalkSeriouslyViewState extends State<Stage4TalkSeriouslyView> {
                               isCompleted ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
                               color: isCompleted ? const Color(0xFF059669) : const Color(0xFFCBD5E1),
                             ),
-                            onPressed: () {
-                              widget.controller.toggleTopicCompletion(widget.connection.connectionId, topic);
+                            onPressed: () async {
+                              final res = await widget.controller.toggleTopicCompletion(widget.connection.connectionId, topic);
+                              if (!context.mounted) return;
+                              if (!res.success) showRoadmapResultSnackBar(context, res);
                             },
                           ),
                         ],
@@ -281,9 +292,38 @@ class _Stage4TalkSeriouslyViewState extends State<Stage4TalkSeriouslyView> {
                           const SizedBox(height: 8),
                           SizedBox(
                             width: double.infinity,
+                            child: ElevatedButton.icon(
+                              onPressed: () async {
+                                final changed = await Navigator.of(context).push<bool>(
+                                  MaterialPageRoute(
+                                    builder: (_) => TopicQuestionsPage(
+                                      connectionId: widget.connection.connectionId,
+                                      topicKey: topic.name,
+                                      title: topic.title,
+                                    ),
+                                  ),
+                                );
+                                if (changed == true && mounted) setState(() => _journeyVersion++);
+                              },
+                              icon: const Icon(Icons.edit_note_rounded, size: 18, color: Colors.white),
+                              label: Text(
+                                'Answer Guided Questions',
+                                style: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.white),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primaryBurgundy,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
                             child: OutlinedButton.icon(
-                              onPressed: () {
-                                widget.controller.toggleTopicCompletion(widget.connection.connectionId, topic);
+                              onPressed: () async {
+                                final res = await widget.controller.toggleTopicCompletion(widget.connection.connectionId, topic);
+                                if (!context.mounted) return;
+                                if (!res.success) showRoadmapResultSnackBar(context, res);
                               },
                               icon: Icon(
                                 isCompleted ? Icons.replay_rounded : Icons.check_rounded,
@@ -354,14 +394,10 @@ class _Stage4TalkSeriouslyViewState extends State<Stage4TalkSeriouslyView> {
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton.icon(
-                        onPressed: () {
-                          widget.controller.recheckCompatibility(widget.connection.connectionId);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Compatibility re-check complete! Stage 5 Checkpoint is now unlocked.'),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
+                        onPressed: () async {
+                          final res = await widget.controller.recheckCompatibility(widget.connection.connectionId);
+                          if (!context.mounted) return;
+                          showRoadmapResultSnackBar(context, res);
                         },
                         icon: const Icon(Icons.sync_rounded, color: Colors.white, size: 18),
                         label: Text(
@@ -375,18 +411,37 @@ class _Stage4TalkSeriouslyViewState extends State<Stage4TalkSeriouslyView> {
                       ),
                     )
                   else
-                    Row(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 18),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Compatibility Re-Check Completed',
-                          style: GoogleFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: const Color(0xFF10B981),
-                          ),
+                        Row(
+                          children: [
+                            const Icon(Icons.check_circle_rounded, color: Color(0xFF10B981), size: 18),
+                            const SizedBox(width: 6),
+                            Text(
+                              widget.connection.compatibilityScore != null
+                                  ? 'Compatibility Updated: ${widget.connection.previousCompatibilityScore ?? 80}% → ${widget.connection.compatibilityScore}%'
+                                  : 'Compatibility Re-Check Completed',
+                              style: GoogleFonts.inter(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: const Color(0xFF10B981),
+                              ),
+                            ),
+                          ],
                         ),
+                        if (widget.connection.compatibilityExplanations.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          ...widget.connection.compatibilityExplanations.map(
+                            (exp) => Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                '• $exp',
+                                style: GoogleFonts.inter(fontSize: 12, color: AppColors.darkText),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                 ],
@@ -400,14 +455,20 @@ class _Stage4TalkSeriouslyViewState extends State<Stage4TalkSeriouslyView> {
             width: double.infinity,
             height: 50,
             child: ElevatedButton(
-              onPressed: () {
-                if (allDone && hasRechecked) {
-                  widget.controller.advanceStage(widget.connection.connectionId, RoadmapStage.marriageCheckpoint);
-                  widget.onContinue();
-                } else if (allDone && !hasRechecked) {
-                  widget.controller.recheckCompatibility(widget.connection.connectionId);
-                  widget.controller.advanceStage(widget.connection.connectionId, RoadmapStage.marriageCheckpoint);
-                  widget.onContinue();
+              onPressed: () async {
+                if (allDone) {
+                  if (!hasRechecked) {
+                    await widget.controller.recheckCompatibility(widget.connection.connectionId);
+                  }
+                  final result = await widget.controller.advanceStage(
+                    widget.connection.connectionId,
+                    RoadmapStage.marriageCheckpoint,
+                  );
+                  if (!context.mounted) return;
+                  showRoadmapResultSnackBar(context, result);
+                  if (result.success && result.advancedToNextStage) {
+                    widget.onContinue();
+                  }
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(

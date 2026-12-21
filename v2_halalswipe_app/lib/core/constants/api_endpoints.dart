@@ -15,6 +15,9 @@ class ApiEndpoints {
   static const String login = '/auth/login';
   static const String refreshToken = '/auth/refresh-token';
   static const String logout = '/auth/logout';
+  static const String forgotPassword = '/auth/forgot-password';
+  static const String verifyResetOtp = '/auth/verify-reset-otp';
+  static const String resetPassword = '/auth/reset-password';
 
   // Profile Onboarding & Setup
   static const String profile = '/profile';
@@ -32,6 +35,12 @@ class ApiEndpoints {
   // Matching & Discovery
   static const String feed = '/matching/feed';
   static const String swipe = '/matching/swipe';
+  static const String readinessQuestions = '/readiness/questions';
+  static const String readinessStatus = '/readiness/status';
+  static const String readinessSubmit = '/readiness/submit';
+  static const String readinessIntentStatement = '/readiness/intent-statement';
+  static const String dailyMatches = '/matching/daily';
+  static String matchInsights(String targetUserId) => '/matching/insights/$targetUserId';
   static const String matches = '/matching/matches';
   static const String likesReceived = '/matching/likes-received';
   static const String unmatch = '/matching/unmatch';
@@ -56,12 +65,23 @@ class ApiEndpoints {
 
   // Nikah Roadmap Endpoints
   static String roadmap(String matchId) => '/roadmap/$matchId';
+  static String roadmapRequestStart(String matchId) => '/roadmap/$matchId/request-start';
+  static String roadmapRespondStart(String matchId) => '/roadmap/$matchId/respond-start';
   static String roadmapApprove(String matchId) => '/roadmap/$matchId/approve';
   static String roadmapTopicToggle(String matchId) =>
       '/roadmap/$matchId/topic-toggle';
   static String roadmapReflection(String matchId) =>
       '/roadmap/$matchId/reflection';
   static String roadmapPause(String matchId) => '/roadmap/$matchId/pause';
+  static String roadmapRecalculate(String matchId) =>
+      '/roadmap/$matchId/recalculate-compatibility';
+  static String roadmapCompatibility(String matchId) => '/roadmap/$matchId/compatibility';
+  static String roadmapTopicQuestions(String matchId, String topic) =>
+      '/roadmap/$matchId/topics/$topic/questions';
+  static String roadmapTopicAnswers(String matchId, String topic) =>
+      '/roadmap/$matchId/topics/$topic/answers';
+  static String roadmapNikahTaskToggle(String matchId) =>
+      '/roadmap/$matchId/nikah-task-toggle';
   static const String roadmapBarakahSchedule = '/roadmap/barakah-room/schedule';
   static String roadmapBarakahToken(String meetingId) =>
       '/roadmap/barakah-room/token/$meetingId';

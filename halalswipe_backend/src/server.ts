@@ -7,6 +7,7 @@ import { connectDatabase } from './config/database';
 import { connectRedis } from './config/redis';
 import { initializeFirebase } from './config/firebase';
 import { initializeSocket } from './sockets/socket.server';
+import { startInactivityJob } from './jobs/inactivity.job';
 
 // Helper to get local IP addresses
 const getNetworkIp = (): string => {
@@ -68,6 +69,7 @@ const bootstrap = async (): Promise<void> => {
     await connectDatabase();
     await connectRedis();
     initializeFirebase();
+    startInactivityJob();
 
     const PORT = env.PORT || 5000;
     server.listen(PORT, () => {

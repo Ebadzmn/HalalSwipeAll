@@ -41,6 +41,8 @@ export interface StageHistoryItem {
 
 export interface RoadmapDetails {
   matchId: string;
+  roadmapStatus?: string;
+  roadmapInitiatedBy?: string | null;
   currentStage: RoadmapStage;
   currentStageNumber: number;
   status: 'active' | 'paused' | 'ended' | 'completed';
@@ -50,6 +52,7 @@ export interface RoadmapDetails {
   isPartnerStageApproved: boolean;
   partnerApprovalStatus: 'NEITHER_APPROVED' | 'WAITING_FOR_PARTNER' | 'PARTNER_APPROVED' | 'MUTUALLY_CONFIRMED';
   completedTopics: string[];
+  completedNikahTasks?: string[];
   totalTopics: number;
   topicDetails: TopicProgressDetail[];
   stageHistory: StageHistoryItem[];

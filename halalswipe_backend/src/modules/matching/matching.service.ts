@@ -1,8 +1,14 @@
-import { Profile, Swipe, Match, UserBlock, User } from '../../database/models';
+import { Profile, Swipe, Match, UserBlock, User, DailyMatch } from '../../database/models';
+import { checkDealbreakers } from './matching.rules';
+import { activityInfo } from '../../common/utils/activity.util';
+import { evaluateIntentBadge } from '../../common/utils/intent-badge.util';
+import { getConversationStarters } from './matching.insights';
 import { MatchingAlgorithm } from './matching.algorithm';
 import { NotFoundError } from '../../common/errors/not-found.error';
 import { calculateAge, formatProfileLocation, resolveDisplayPhotos } from '../../common/utils/profile-fields';
+import { getIO } from '../../sockets/socket.server';
 import mongoose from 'mongoose';
+import { env } from '../../config/env.config';
 
 export interface FeedFilters {
   page?: string | number;
@@ -110,12 +116,21 @@ export class MatchingService {
     }
 
     // Fetch candidate profiles (oversample slightly to allow distance filtering)
-    const fetchLimit = filters.maxDistanceMiles ? limit * 3 : limit;
-    const candidates = await Profile.find(query)
-      .skip(skip)
-      .limit(fetchLimit)
-      .populate('userId', 'email isVerified role')
+    // Fetch a wide pool: dealbreakers, distance and scoring are applied before pagination,
+    // so the best matches are never lost behind a DB page boundary.
+    const POOL_SIZE = 300;
+    const allCandidates = await Profile.find(query)
+      .limit(POOL_SIZE)
+      .populate('userId', 'isVerified role lastActiveAt')
       .lean();
+
+    // HARD FILTER: mutual dealbreakers. A candidate who breaks either side's dealbreakers is never shown.
+    // HARD FILTER: accounts inactive past INACTIVE_HIDE_DAYS are not shown until they return.
+    const candidates = allCandidates.filter(
+      (c) =>
+        !checkDealbreakers(userProfile, c as any).blocked &&
+        !activityInfo((c.userId as any)?.lastActiveAt).dormant,
+    );
 
     // User's reference coordinates (from filter query or saved profile)
     const userLat = Number(filters.latitude) || userProfile.latitude || (userProfile.locationGeo?.coordinates?.[1]);
@@ -175,13 +190,26 @@ export class MatchingService {
       }
 
       const isLiker = likerUserIds.has(candidate.userId?._id?.toString() || '');
-      const baseScore = MatchingAlgorithm.calculateCompatibility(userProfile, candidate as any, distanceKm);
-      const compatibilityScore = isLiker ? Math.max(baseScore, 92) : baseScore;
+      const { score: compatibilityScore, reasons: compatibilityReasons } = MatchingAlgorithm.explainCompatibility(
+        userProfile,
+        candidate as any,
+        distanceKm,
+      );
 
       const displayPhotos = resolveDisplayPhotos(candidate.photos, candidate.liveSelfieImage);
 
+      const candLastActive = (candidate.userId as any)?.lastActiveAt as Date | undefined;
+      const activity = activityInfo(candLastActive);
+      const intentBadge = evaluateIntentBadge(candidate as any, candLastActive);
+      // Private quiz data is never sent to other users
+      const { readinessScore, readinessCategories, readinessTakenAt, intentStatement, ...publicCandidate } = candidate as any;
+
       return {
-        ...candidate,
+        ...publicCandidate,
+        verifiedIntent: intentBadge.verified,
+        readinessLevel: candidate.readinessLevel || null,
+        activityLabel: candidate.showLastActive === false ? null : activity.label,
+        isDemoted: activity.demoted,
         photos: displayPhotos,
         age: calculateAge(candidate.dateOfBirth),
         city: cleanCity,
@@ -192,6 +220,7 @@ export class MatchingService {
         distanceText,
         hasLikedYou: isLiker,
         compatibilityScore,
+        compatibilityReasons,
       };
     });
 
@@ -212,22 +241,108 @@ export class MatchingService {
     processedCandidates.sort((a, b) => {
       if (a.hasLikedYou && !b.hasLikedYou) return -1;
       if (!a.hasLikedYou && b.hasLikedYou) return 1;
-      return b.compatibilityScore - a.compatibilityScore;
+      // Long-inactive profiles sink below active ones; verified intent gives a small boost
+      if (a.isDemoted !== b.isDemoted) return a.isDemoted ? 1 : -1;
+      const boost = (x: any) => x.compatibilityScore + (x.verifiedIntent ? 3 : 0);
+      return boost(b) - boost(a);
     });
 
-    const paginatedFeed = processedCandidates.slice(0, limit);
+    const paginatedFeed = processedCandidates.slice(skip, skip + limit);
 
     return {
       feed: paginatedFeed,
       page,
       limit,
       totalReturned: paginatedFeed.length,
+      totalEligible: processedCandidates.length,
       userLocation: hasUserCoords ? { latitude: userLat, longitude: userLon } : null,
     };
   }
 
+  /** YYYY-MM-DD for the user's local day (tzOffsetMinutes = minutes east of UTC, e.g. Dhaka = 360). */
+  private dateKey(tzOffsetMinutes = 0): string {
+    const local = new Date(Date.now() + tzOffsetMinutes * 60 * 1000);
+    return local.toISOString().slice(0, 10);
+  }
+
+  /**
+   * Daily curated matches: 3-5 profiles per local day. Dealbreakers are enforced (via getFeed),
+   * the list is frozen for the day, and profiles the user already acted on drop out of it.
+   */
+  async getDailyMatches(userId: string, tzOffsetMinutes = 0) {
+    const DAILY_MAX = 5;
+    const DAILY_MIN_SCORE = 50;
+    const dateKey = this.dateKey(tzOffsetMinutes);
+
+    const userProfile = await Profile.findOne({ userId });
+    if (!userProfile) throw new NotFoundError('Profile not found');
+
+    const pool = await this.getFeed(userId, { page: 1, limit: 300 });
+    const byUserId = new Map<string, any>();
+    for (const item of pool.feed as any[]) {
+      const id = item.userId?._id?.toString() || item.userId?.toString();
+      if (id) byUserId.set(id, item);
+    }
+
+    let doc = await DailyMatch.findOne({ userId, dateKey });
+    if (!doc) {
+      const ranked = [...byUserId.values()];
+      const good = ranked.filter((c) => c.compatibilityScore >= DAILY_MIN_SCORE);
+      const picks = (good.length >= 3 ? good : ranked).slice(0, DAILY_MAX);
+      try {
+        doc = await DailyMatch.create({
+          userId,
+          dateKey,
+          profileUserIds: picks.map((p) => p.userId?._id || p.userId),
+        });
+      } catch {
+        // concurrent request created it first
+        doc = await DailyMatch.findOne({ userId, dateKey });
+      }
+    }
+
+    // Keep the stored order; anything swiped/blocked/ineligible since morning is no longer in `byUserId`
+    const items = (doc?.profileUserIds || [])
+      .map((id) => byUserId.get(id.toString()))
+      .filter(Boolean);
+
+    const withStarters = await Promise.all(
+      items.map(async (item: any) => ({
+        ...item,
+        conversationStarters: await getConversationStarters(userProfile as any, item, item.compatibilityReasons || []),
+      })),
+    );
+
+    return {
+      date: dateKey,
+      total: withStarters.length,
+      matches: withStarters,
+      // next refresh at the user's next local midnight
+      refreshesAt: new Date(
+        Math.floor((Date.now() + tzOffsetMinutes * 60 * 1000) / 86400000 + 1) * 86400000 - tzOffsetMinutes * 60 * 1000,
+      ).toISOString(),
+    };
+  }
+
+  /** "Why this score" + conversation starters for one specific profile. */
+  async getMatchInsights(userId: string, targetUserId: string) {
+    if (!mongoose.Types.ObjectId.isValid(targetUserId)) throw new NotFoundError('Profile not found');
+    const [userProfile, target] = await Promise.all([
+      Profile.findOne({ userId }),
+      Profile.findOne({ userId: targetUserId }).lean(),
+    ]);
+    if (!userProfile || !target) throw new NotFoundError('Profile not found');
+
+    // A profile that breaks a dealbreaker is not available at all
+    if (checkDealbreakers(userProfile, target as any).blocked) throw new NotFoundError('Profile not found');
+
+    const { score, reasons } = MatchingAlgorithm.explainCompatibility(userProfile, target as any);
+    const conversationStarters = await getConversationStarters(userProfile as any, target as any, reasons);
+    return { compatibilityScore: score, compatibilityReasons: reasons, conversationStarters };
+  }
+
   async getLikesReceived(userId: string) {
-    const myProfile = await Profile.findOne({ userId }).select('gender').lean();
+    const myProfile = await Profile.findOne({ userId }).lean();
     if (!myProfile) {
       return { total: 0, likes: [] };
     }
@@ -254,6 +369,7 @@ export class MatchingService {
 
       const likerProfile = await Profile.findOne({ userId: like.swiperId });
       if (!likerProfile || likerProfile.gender !== oppositeGender) continue;
+      if (checkDealbreakers(myProfile as any, likerProfile as any).blocked) continue; // dealbreaker: never shown
 
       const likerPhotos = resolveDisplayPhotos(likerProfile.photos, likerProfile.liveSelfieImage);
 
@@ -340,6 +456,32 @@ export class MatchingService {
           },
           { upsert: true, new: true },
         );
+
+        // Notify the other user in real time so both phones see "It's a Match!"
+        try {
+          const io = getIO();
+          const swiperPhotos = resolveDisplayPhotos(p1.photos, p1.liveSelfieImage);
+          io.to(`user:${swipedId}`).emit('new_match', {
+            matchId: matchRecord._id.toString(),
+            compatibilityScore: score,
+            partner: {
+              _id: p1._id.toString(),
+              userId: p1.userId.toString(),
+              fullName: p1.fullName,
+              gender: p1.gender,
+              age: calculateAge(p1.dateOfBirth),
+              city: p1.city,
+              country: p1.country,
+              location: formatProfileLocation(p1),
+              profession: p1.profession,
+              educationLevel: p1.educationLevel,
+              photos: swiperPhotos,
+              compatibilityScore: score,
+            },
+          });
+        } catch {
+          // Socket.io may not be initialized in isolated tests
+        }
       }
     }
 
@@ -392,6 +534,8 @@ export class MatchingService {
         isRead: false,
       });
 
+      const partnerUser = await User.findById(partnerId).select('lastActiveAt');
+      const partnerActivity = activityInfo(partnerUser?.lastActiveAt);
       const partnerPhotos = resolveDisplayPhotos(partnerProfile.photos, partnerProfile.liveSelfieImage);
       const partnerData = {
         id: partnerId.toString(),
@@ -401,7 +545,10 @@ export class MatchingService {
           : 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500'),
         city: partnerProfile.city,
         gender: partnerProfile.gender,
-        isOnline: false,
+        isOnline: !!partnerUser?.lastActiveAt && Date.now() - partnerUser.lastActiveAt.getTime() < 5 * 60 * 1000,
+        activityLabel: partnerProfile.showLastActive === false ? null : activityInfo(partnerUser?.lastActiveAt).label,
+        partnerInactiveDays: partnerActivity.days !== null && partnerActivity.days >= env.MATCH_STALL_DAYS ? Math.floor(partnerActivity.days) : null,
+        verifiedIntent: evaluateIntentBadge(partnerProfile as any, partnerUser?.lastActiveAt).verified,
         profession: partnerProfile.profession,
       };
 

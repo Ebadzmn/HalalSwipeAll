@@ -5,6 +5,7 @@ import '../../../../core/utils/extensions.dart';
 import '../../../../core/widgets/custom_button.dart';
 import '../../../../core/widgets/custom_textfield.dart';
 import '../controller/login_controller.dart';
+import '../../forgot_password/page/forgot_password_page.dart';
 
 class LoginFormWidget extends StatelessWidget {
   final LoginController controller;
@@ -53,14 +54,13 @@ class LoginFormWidget extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton(
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Password reset link sent to your email'),
-                    behavior: SnackBarBehavior.floating,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ForgotPasswordPage(
+                    initialEmail: controller.emailController.text.trim(),
                   ),
-                );
-              },
+                ),
+              ),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
                 minimumSize: Size.zero,

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/services/service_locator.dart';
+import '../../../core/services/socket_service.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../core/utils/safe_image.dart';
 import '../../../routes/app_routes.dart';
@@ -88,10 +89,50 @@ class _MessagesPageState extends State<MessagesPage> {
   void initState() {
     super.initState();
     _fetchMatches();
+    SocketService().connect();
+    SocketService().onNotificationNewMessage = _handleIncomingNotification;
   }
 
-  Future<void> _fetchMatches() async {
-    setState(() => _isLoading = true);
+  void _handleIncomingNotification(dynamic data) {
+    if (!mounted || data is! Map) return;
+    final String matchId = data['matchId']?.toString() ?? '';
+    final String senderId = data['senderId']?.toString() ?? '';
+    final String content = data['content']?.toString().trim() ?? '';
+    final String? mediaUrl = data['mediaUrl']?.toString();
+    final String preview = content.isNotEmpty
+        ? content
+        : (mediaUrl != null && mediaUrl.isNotEmpty ? '📷 Photo' : '');
+    if (preview.isEmpty) return;
+
+    final idx = _conversations.indexWhere(
+      (c) => c.id == matchId || (senderId.isNotEmpty && c.partnerUserId == senderId),
+    );
+    if (idx >= 0) {
+      setState(() {
+        final existing = _conversations[idx];
+        final updated = ConversationItem(
+          id: existing.id,
+          partnerUserId: existing.partnerUserId,
+          name: existing.name,
+          avatarUrl: existing.avatarUrl,
+          lastMessage: preview,
+          time: 'Just now',
+          isOnline: true,
+          unreadCount: existing.unreadCount + 1,
+          stageTag: existing.stageTag,
+        );
+        _conversations.removeAt(idx);
+        _conversations.insert(0, updated);
+      });
+    } else {
+      _fetchMatches(silent: true);
+    }
+  }
+
+  Future<void> _fetchMatches({bool silent = false}) async {
+    if (!silent) {
+      setState(() => _isLoading = true);
+    }
     try {
       await ProfileSetupController().ensureProfileLoaded();
       final res = await _matchingRepo.getMatchesAndConversations();
@@ -182,6 +223,9 @@ class _MessagesPageState extends State<MessagesPage> {
 
   @override
   void dispose() {
+    if (SocketService().onNotificationNewMessage == _handleIncomingNotification) {
+      SocketService().onNotificationNewMessage = null;
+    }
     _searchController.dispose();
     super.dispose();
   }
@@ -783,12 +827,15 @@ class _MessagesPageState extends State<MessagesPage> {
     );
   }
 
-  void _openChatDetail(BuildContext context, ConversationItem item) {
-    Navigator.of(context).push(
+  Future<void> _openChatDetail(BuildContext context, ConversationItem item) async {
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (context) => ChatDetailPage(item: item),
       ),
     );
+    if (mounted) {
+      _fetchMatches(silent: true);
+    }
   }
 }
 
@@ -1389,14 +1436,19 @@ class _ChatDetailPageState extends State<ChatDetailPage> with TickerProviderStat
                           context,
                           partnerName: widget.item.name,
                           partnerPhoto: widget.item.avatarUrl,
-                          onConfirmStart: () {
-                            final newConn = roadmap.activateSeriousConnection(
-                              connectionId: widget.item.id,
-                              partnerId: widget.item.id,
-                              partnerName: widget.item.name,
-                              partnerPhoto: widget.item.avatarUrl,
-                            );
-                            Navigator.of(context).pushNamed(AppRoutes.roadmap, arguments: newConn.connectionId);
+                          onConfirmStart: () async {
+                            final res = await roadmap.requestRoadmapStart(widget.item.id);
+                            if (!context.mounted) return;
+                            showRoadmapResultSnackBar(context, res);
+                            if (res.success && res.advancedToNextStage) {
+                              final newConn = roadmap.activateSeriousConnection(
+                                connectionId: widget.item.id,
+                                partnerId: widget.item.partnerUserId ?? widget.item.id,
+                                partnerName: widget.item.name,
+                                partnerPhoto: widget.item.avatarUrl,
+                              );
+                              Navigator.of(context).pushNamed(AppRoutes.roadmap, arguments: newConn.connectionId);
+                            }
                           },
                         );
                       }
@@ -1892,14 +1944,19 @@ class _ChatDetailPageState extends State<ChatDetailPage> with TickerProviderStat
                       context,
                       partnerName: widget.item.name,
                       partnerPhoto: widget.item.avatarUrl,
-                      onConfirmStart: () {
-                        final newConn = roadmap.activateSeriousConnection(
-                          connectionId: widget.item.id,
-                          partnerId: widget.item.id,
-                          partnerName: widget.item.name,
-                          partnerPhoto: widget.item.avatarUrl,
-                        );
-                        Navigator.of(context).pushNamed(AppRoutes.roadmap, arguments: newConn.connectionId);
+                      onConfirmStart: () async {
+                        final res = await roadmap.requestRoadmapStart(widget.item.id);
+                        if (!context.mounted) return;
+                        showRoadmapResultSnackBar(context, res);
+                        if (res.success && res.advancedToNextStage) {
+                          final newConn = roadmap.activateSeriousConnection(
+                            connectionId: widget.item.id,
+                            partnerId: widget.item.partnerUserId ?? widget.item.id,
+                            partnerName: widget.item.name,
+                            partnerPhoto: widget.item.avatarUrl,
+                          );
+                          Navigator.of(context).pushNamed(AppRoutes.roadmap, arguments: newConn.connectionId);
+                        }
                       },
                     );
                   }
@@ -2144,14 +2201,19 @@ class _ChatDetailPageState extends State<ChatDetailPage> with TickerProviderStat
                           context,
                           partnerName: widget.item.name,
                           partnerPhoto: widget.item.avatarUrl,
-                          onConfirmStart: () {
-                            final newConn = roadmap.activateSeriousConnection(
-                              connectionId: widget.item.id,
-                              partnerId: widget.item.id,
-                              partnerName: widget.item.name,
-                              partnerPhoto: widget.item.avatarUrl,
-                            );
-                            Navigator.of(context).pushNamed(AppRoutes.roadmap, arguments: newConn.connectionId);
+                          onConfirmStart: () async {
+                            final res = await roadmap.requestRoadmapStart(widget.item.id);
+                            if (!context.mounted) return;
+                            showRoadmapResultSnackBar(context, res);
+                            if (res.success && res.advancedToNextStage) {
+                              final newConn = roadmap.activateSeriousConnection(
+                                connectionId: widget.item.id,
+                                partnerId: widget.item.partnerUserId ?? widget.item.id,
+                                partnerName: widget.item.name,
+                                partnerPhoto: widget.item.avatarUrl,
+                              );
+                              Navigator.of(context).pushNamed(AppRoutes.roadmap, arguments: newConn.connectionId);
+                            }
                           },
                         );
                       },

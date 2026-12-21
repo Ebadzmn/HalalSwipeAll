@@ -1,4 +1,6 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
+import '../../readiness/widgets/intent_badge.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/utils/app_colors.dart';
 import '../../../../core/utils/safe_image.dart';
@@ -155,10 +157,14 @@ class _HomeMatchCardState extends State<HomeMatchCard>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // 1. Profile Portrait Photo
-                  SafeImage.networkOrFile(
-                    widget.profile.imageUrl,
-                    fit: BoxFit.cover,
+                  // 1. Profile Portrait Photo (blurred if user enabled Photo Blur)
+                  ImageFiltered(
+                    imageFilter: widget.profile.isPhotoBlurred
+                        ? ImageFilter.blur(sigmaX: 18, sigmaY: 18)
+                        : ImageFilter.blur(sigmaX: 0, sigmaY: 0),
+                    child: SafeImage.networkOrFile(
+                      widget.profile.imageUrl,
+                      fit: BoxFit.cover,
                     loadingBuilder: (context, child, loadingProgress) {
                       if (loadingProgress == null) return child;
                       return Container(
@@ -204,6 +210,7 @@ class _HomeMatchCardState extends State<HomeMatchCard>
                         ),
                       ),
                     ),
+                  ),
                   ),
 
                   // 2. Smooth Deep Gradient Overlay at the bottom
@@ -407,6 +414,10 @@ class _HomeMatchCardState extends State<HomeMatchCard>
                                           ),
                                         ),
                                       ),
+                                      if (widget.profile.verifiedIntent) ...[
+                                        const SizedBox(width: 8),
+                                        const IntentBadge(compact: true),
+                                      ],
                                       if (widget.profile.isVerified) ...[
                                         const SizedBox(width: 8),
                                         Container(

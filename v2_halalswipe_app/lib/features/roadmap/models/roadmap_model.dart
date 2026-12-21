@@ -199,6 +199,7 @@ class WaliInvitationDetails {
 
 /// Scheduled Barakah Room meeting info
 class BarakahRoomMeeting {
+  final String? meetingId;
   final DateTime scheduledAt;
   final String meetingTitle;
   final String chaperoneName;
@@ -206,6 +207,7 @@ class BarakahRoomMeeting {
   final String agendaNote;
 
   const BarakahRoomMeeting({
+    this.meetingId,
     required this.scheduledAt,
     required this.meetingTitle,
     required this.chaperoneName,
@@ -299,6 +301,9 @@ class SeriousConnection {
   final Set<Stage4Topic> completedTopics;
   final Map<Stage4Topic, TopicAgreementDetail> topicDetails;
   final bool hasRecheckedCompatibility;
+  final int? previousCompatibilityScore;
+  final int? compatibilityScore;
+  final List<String> compatibilityExplanations;
   final WaliInvitationDetails? waliDetails;
   final BarakahRoomMeeting? barakahMeeting;
   final DateTime startedAt;
@@ -327,6 +332,9 @@ class SeriousConnection {
     this.completedTopics = const {},
     this.topicDetails = const {},
     this.hasRecheckedCompatibility = false,
+    this.previousCompatibilityScore,
+    this.compatibilityScore,
+    this.compatibilityExplanations = const [],
     this.waliDetails,
     this.barakahMeeting,
     required this.startedAt,
@@ -417,6 +425,9 @@ class SeriousConnection {
     Set<Stage4Topic>? completedTopics,
     Map<Stage4Topic, TopicAgreementDetail>? topicDetails,
     bool? hasRecheckedCompatibility,
+    int? previousCompatibilityScore,
+    int? compatibilityScore,
+    List<String>? compatibilityExplanations,
     WaliInvitationDetails? waliDetails,
     BarakahRoomMeeting? barakahMeeting,
     DateTime? startedAt,
@@ -442,6 +453,11 @@ class SeriousConnection {
       topicDetails: topicDetails ?? this.topicDetails,
       hasRecheckedCompatibility:
           hasRecheckedCompatibility ?? this.hasRecheckedCompatibility,
+      previousCompatibilityScore:
+          previousCompatibilityScore ?? this.previousCompatibilityScore,
+      compatibilityScore: compatibilityScore ?? this.compatibilityScore,
+      compatibilityExplanations:
+          compatibilityExplanations ?? this.compatibilityExplanations,
       waliDetails: waliDetails ?? this.waliDetails,
       barakahMeeting: barakahMeeting ?? this.barakahMeeting,
       startedAt: startedAt ?? this.startedAt,
