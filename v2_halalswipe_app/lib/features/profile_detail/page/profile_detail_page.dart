@@ -33,16 +33,57 @@ class ProfileDetailPage extends StatefulWidget {
 
 class _ProfileDetailPageState extends State<ProfileDetailPage> {
   int _currentPhotoIndex = 0;
+  // Never trust the caller's isMatched flag: confirm with the backend, which
+  // only lists real (mutual-like) matches.
+  bool _isMatched = false;
+  bool _matchChecked = false;
+  String? _verifiedMatchId;
+
+  String get _partnerId =>
+      widget.profile.userId.isNotEmpty ? widget.profile.userId : widget.profile.id;
+
+  @override
+  void initState() {
+    super.initState();
+    _verifyMatch();
+  }
+
+  Future<void> _verifyMatch() async {
+    String? matchId;
+    try {
+      final res = await _matchingRepo.getMatchesAndConversations();
+      if (res.isSuccess && res.data != null) {
+        final data = res.data!['data'] ?? res.data!;
+        final all = [
+          ...((data['conversations'] as List?) ?? const []),
+          ...((data['newMatches'] as List?) ?? const []),
+        ];
+        for (final c in all) {
+          if (c is! Map) continue;
+          final partner = c['partner'];
+          final pid = partner is Map ? partner['id']?.toString() : null;
+          if (pid != null && pid == _partnerId) {
+            matchId = c['matchId']?.toString();
+            break;
+          }
+        }
+      }
+    } catch (_) {
+      // Network error: stay locked (fail closed).
+    }
+    if (!mounted) return;
+    setState(() {
+      _isMatched = matchId != null && matchId.isNotEmpty;
+      _verifiedMatchId = matchId;
+      _matchChecked = true;
+    });
+  }
   bool _isActionLoading = false;
   final MatchingRepository _matchingRepo = MatchingRepository(ServiceLocator.networkCaller);
 
   ConversationItem _getConversationItem() {
-    final partnerId = widget.profile.userId.isNotEmpty
-        ? widget.profile.userId
-        : widget.profile.id;
-    final fallbackMatchId = widget.matchId != null && widget.matchId!.isNotEmpty
-        ? widget.matchId!
-        : 'match_${partnerId}_${DateTime.now().millisecondsSinceEpoch}';
+    final partnerId = _partnerId;
+    final fallbackMatchId = _verifiedMatchId ?? '';
 
     return ConversationItem(
       id: fallbackMatchId,
@@ -67,7 +108,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 
   void _openChatWithProfile() {
-    if (_isSameGenderTarget()) return;
+    if (!_isMatched || _isSameGenderTarget()) return;
     final item = _getConversationItem();
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -77,7 +118,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 
   void _startAudioCallWithProfile() {
-    if (_isSameGenderTarget()) return;
+    if (!_isMatched || _isSameGenderTarget()) return;
     final item = _getConversationItem();
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -111,6 +152,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
       if (action == 'LIKE' && res.isSuccess && res.data != null) {
         final data = res.data!['data'] ?? res.data!;
         final bool isMatch = data['isMatch'] == true;
+        if (isMatch) await _verifyMatch();
 
         if (isMatch) {
           ItsAMatchDialog.show(
@@ -426,6 +468,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                 const SizedBox(height: 18),
 
                 // 6. Action Buttons: [ Message ] & [ Audio Call ]
+                if (_isMatched)
                 Row(
                   children: [
                     // Message Button
@@ -466,15 +509,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                       child: SizedBox(
                         height: 50,
                         child: OutlinedButton(
-                          onPressed: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Halal Audio Call request sent to ${profile.name}!'),
-                                behavior: SnackBarBehavior.floating,
-                                duration: const Duration(milliseconds: 900),
-                              ),
-                            );
-                          },
+                          onPressed: _startAudioCallWithProfile,
                           style: OutlinedButton.styleFrom(
                             side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.2),
                             backgroundColor: Colors.white,
@@ -787,7 +822,18 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
               ),
               child: SafeArea(
                 top: false,
-                child: widget.isMatched
+                child: !_matchChecked
+                    ? const SizedBox(
+                        height: 60,
+                        child: Center(
+                          child: SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2.2, color: Color(0xFF8C1436)),
+                          ),
+                        ),
+                      )
+                    : _isMatched
                     ? Row(
                         children: [
                           // 1. Back / Close Button
@@ -928,29 +974,6 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
                                 Icons.close_rounded,
                                 color: Color(0xFF7C8BA0),
                                 size: 30,
-                              ),
-                            ),
-                          ),
-
-                          // 2. Halal Introduction Message Sheet
-                          InkWell(
-                            onTap: () => _openMessageSheet(context),
-                            customBorder: const CircleBorder(),
-                            child: Container(
-                              width: 50,
-                              height: 50,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFDE8EF),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: const Color(0xFFF7CAD7),
-                                  width: 1.2,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                color: Color(0xFF8C1436),
-                                size: 22,
                               ),
                             ),
                           ),
@@ -1389,6 +1412,7 @@ class _ProfileDetailPageState extends State<ProfileDetailPage> {
   }
 
   void _openMessageSheet(BuildContext context) {
+    if (!_isMatched) return;
     final TextEditingController textController = TextEditingController(
       text: 'Assalamu Alaikum ${widget.profile.name}! I came across your profile and liked your values.',
     );

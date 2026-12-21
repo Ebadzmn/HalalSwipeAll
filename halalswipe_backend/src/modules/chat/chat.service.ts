@@ -4,6 +4,7 @@ import { BadRequestError } from '../../common/errors/bad-request.error';
 import { ForbiddenError } from '../../common/errors/forbidden.error';
 import { getIO } from '../../sockets/socket.server';
 import mongoose from 'mongoose';
+import { hasMutualLike } from '../../common/utils/match-guard.util';
 
 export class ChatService {
   /**
@@ -38,10 +39,16 @@ export class ChatService {
     if (mongoose.Types.ObjectId.isValid(matchIdOrPartnerId)) {
       const match = await Match.findById(matchIdOrPartnerId);
       if (match && (match.user1Id.toString() === userId || match.user2Id.toString() === userId)) {
+        if (match.status === 'UNMATCHED') {
+          throw new ForbiddenError('This match has ended');
+        }
         await this.assertValidOppositeGenderPair(
           match.user1Id.toString(),
           match.user2Id.toString(),
         );
+        if (!(await hasMutualLike(match.user1Id.toString(), match.user2Id.toString()))) {
+          throw new ForbiddenError('You can message only after you both match');
+        }
         return match;
       }
     }
@@ -65,20 +72,17 @@ export class ChatService {
         ],
       });
       if (existingMatch) {
+        if (existingMatch.status === 'UNMATCHED') {
+          throw new ForbiddenError('This match has ended');
+        }
+        if (!(await hasMutualLike(userId, partnerId))) {
+          throw new ForbiddenError('You can message only after you both match');
+        }
         return existingMatch;
       }
 
-      // If no formal match exists yet (e.g. initial intro message from profile view), auto-create one
-      const u1 = userId < partnerId ? userId : partnerId;
-      const u2 = userId < partnerId ? partnerId : userId;
-      const newMatch = await Match.create({
-        user1Id: u1,
-        user2Id: u2,
-        status: 'ACTIVE',
-        compatibilityScore: 80,
-        currentStage: 'STAGE_1_INTRO',
-      });
-      return newMatch;
+      // No mutual match: messaging is not allowed (match required first)
+      throw new ForbiddenError('You can message only after you both match');
     }
 
     return null;

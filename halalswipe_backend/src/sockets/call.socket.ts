@@ -1,4 +1,6 @@
 import { Server, Socket } from 'socket.io';
+import mongoose from 'mongoose';
+import { hasMutualLike } from '../common/utils/match-guard.util';
 import { logger } from '../config/logger';
 import { Match, Message, Profile } from '../database/models';
 
@@ -20,20 +22,52 @@ export const registerCallSocket = (io: Server, socket: Socket): void => {
     }) => {
       let targetUserId = data.receiverId;
 
-      // If receiverId might be a matchId or matchId is supplied, auto-resolve target partner userId
-      if (data.matchId) {
-        try {
-          const match = await Match.findById(data.matchId);
-          if (match) {
-            targetUserId =
-              match.user1Id.toString() === user?.id
-                ? match.user2Id.toString()
-                : match.user1Id.toString();
-          }
-        } catch (e) {
-          logger.warn(`Failed to resolve match for call: ${e}`);
+      // Calls are allowed only between two users who have matched (ACTIVE match).
+      let activeMatch: any = null;
+      try {
+        if (data.matchId && mongoose.Types.ObjectId.isValid(data.matchId)) {
+          activeMatch = await Match.findById(data.matchId);
         }
+        if (!activeMatch && user?.id && data.receiverId && mongoose.Types.ObjectId.isValid(data.receiverId)) {
+          activeMatch = await Match.findOne({
+            $or: [
+              { user1Id: user.id, user2Id: data.receiverId },
+              { user1Id: data.receiverId, user2Id: user.id },
+            ],
+          });
+        }
+      } catch (e) {
+        logger.warn(`Failed to resolve match for call: ${e}`);
       }
+
+      const isParticipant =
+        activeMatch &&
+        (activeMatch.user1Id.toString() === user?.id || activeMatch.user2Id.toString() === user?.id);
+
+      const mutual = isParticipant
+        ? await hasMutualLike(activeMatch.user1Id.toString(), activeMatch.user2Id.toString())
+        : false;
+
+      if (!isParticipant || !mutual || activeMatch.status === 'UNMATCHED') {
+        logger.warn(`Blocked call from ${user?.id}: no active match`);
+        socket.emit('call_error', {
+          code: 'MATCH_REQUIRED',
+          message: 'You can call only after you both match',
+          channelName: data.channelName,
+        });
+        // Existing call screens already close on call_ended, so reuse it for the caller.
+        socket.emit('call_ended', {
+          by: 'system',
+          channelName: data.channelName,
+          reason: 'You can call only after you both match',
+        });
+        return;
+      }
+
+      targetUserId =
+        activeMatch.user1Id.toString() === user.id
+          ? activeMatch.user2Id.toString()
+          : activeMatch.user1Id.toString();
 
       // Resolve real caller name & avatar from database
       let resolvedCallerName = data.callerName;
@@ -66,10 +100,6 @@ export const registerCallSocket = (io: Server, socket: Socket): void => {
 
       // Emit to resolved target user room
       io.to(`user:${targetUserId}`).emit('incoming_call', payload);
-      // Also emit to provided receiverId if different as fallback
-      if (data.receiverId && data.receiverId !== targetUserId) {
-        io.to(`user:${data.receiverId}`).emit('incoming_call', payload);
-      }
     },
   );
 
@@ -142,7 +172,14 @@ export const registerCallSocket = (io: Server, socket: Socket): void => {
             : matchDoc.user1Id.toString();
       }
 
-      const effectiveMatchId = matchDoc ? matchDoc._id.toString() : data.matchId;
+      // Persist a summary message only for a real, mutual match.
+      let validMatch = false;
+      if (matchDoc && user?.id) {
+        validMatch =
+          matchDoc.status !== 'UNMATCHED' &&
+          (await hasMutualLike(matchDoc.user1Id.toString(), matchDoc.user2Id.toString()));
+      }
+      const effectiveMatchId = validMatch ? matchDoc._id.toString() : undefined;
 
       logger.info(`Call ended by ${user?.id} for target ${targetUserId}, match: ${effectiveMatchId}, reason: ${data.reason}, duration: ${data.durationSeconds}s`);
 
@@ -190,7 +227,7 @@ export const registerCallSocket = (io: Server, socket: Socket): void => {
           });
 
           // Update match timestamp so it bumps to the top of conversations
-          if (matchDoc) {
+          if (matchDoc && validMatch) {
             matchDoc.updatedAt = new Date();
             await matchDoc.save();
           }
