@@ -22,7 +22,8 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && typeof window !== 'undefined') {
+    const status = error.response?.status;
+    if ((status === 401 || status === 403) && typeof window !== 'undefined') {
       localStorage.removeItem(APP_CONFIG.storageKeys.token);
       localStorage.removeItem(APP_CONFIG.storageKeys.user);
       if (!window.location.pathname.includes('/login')) {

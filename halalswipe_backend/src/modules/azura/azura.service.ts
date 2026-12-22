@@ -1,11 +1,45 @@
 import mongoose from 'mongoose';
-import { AzuraSession, Profile } from '../../database/models';
+import { AzuraSession, IProfile, Profile, UserBlock } from '../../database/models';
+import { NotFoundError } from '../../common/errors/not-found.error';
+import { hasMutualLike } from '../../common/utils/match-guard.util';
+import { checkDealbreakers } from '../matching/matching.rules';
 import { AZURA_SYSTEM_PROMPT, AZURA_RULES } from './azura.prompts';
+import { AzuraSettingsService } from './azura.settings.service';
 import { env } from '../../config/env.config';
+
+const settingsService = new AzuraSettingsService();
+
+/** The only profile fields that ever leave the server. No names, photos, location or contact details. */
+type SharedFields = Pick<
+  Partial<IProfile>,
+  'prayerFrequency' | 'practicingLevel' | 'marriageTimeline' | 'relocationWillingness' | 'livingArrangement'
+>;
+function describeProfile(p: SharedFields): string {
+  return [
+    `- Prayer Habit: ${p.prayerFrequency || p.practicingLevel || 'Not stated'}`,
+    `- Marriage Timeline: ${p.marriageTimeline || 'Not stated'}`,
+    `- Relocation Preference: ${p.relocationWillingness || 'Not stated'}`,
+    `- Living Preference: ${p.livingArrangement || 'Not stated'}`,
+  ].join('\n');
+}
+
+/** Replaces the match's full name and first name with "my match" before text goes to the AI provider. */
+export function redactName(text: string, fullName?: string | null): string {
+  const full = (fullName || '').trim();
+  if (!full) return text;
+  const first = full.split(/\s+/)[0];
+  return [full, first]
+    .filter((n) => n.length > 1)
+    .reduce((out, name) => {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'giu'), 'my match');
+    }, text);
+}
 
 export class AzuraService {
   /**
-   * Main chat interface with Azura Islamic Pre-marital Advisor
+   * Main chat interface with Azura Islamic Pre-marital Advisor.
+   * Nothing is stored or sent to the AI provider without consent.
    */
   async askAdvisor(
     userId: string,
@@ -14,99 +48,145 @@ export class AzuraService {
     targetProfileId?: string,
     category = 'general',
   ) {
-    let session = null;
+    const settings = await settingsService.requireConsent(userId);
 
-    if (sessionId && mongoose.Types.ObjectId.isValid(sessionId)) {
-      session = await AzuraSession.findOne({ _id: sessionId, userId });
+    let session =
+      sessionId && mongoose.Types.ObjectId.isValid(sessionId)
+        ? await AzuraSession.findOne({ _id: sessionId, userId })
+        : null;
+
+    const myProfile = await Profile.findOne({ userId }).lean();
+    const target = targetProfileId ? await this.getAccessibleTarget(userId, myProfile, targetProfileId) : null;
+
+    // One conversation is about at most one person, so two matches are never mixed together.
+    if (session?.targetProfileId && target && session.targetProfileId.toString() !== target._id.toString()) {
+      session = null;
     }
 
-    // Context from profiles if targetProfileId is provided
+    const sharedTarget = settings.shareMatchProfile ? target : null;
     let profileContext = '';
-    let targetProfile = null;
-    if (targetProfileId && mongoose.Types.ObjectId.isValid(targetProfileId)) {
-      const [myProfile, target] = await Promise.all([
-        Profile.findOne({ userId }),
-        Profile.findById(targetProfileId),
-      ]);
-      targetProfile = target;
-      if (myProfile && target) {
-        profileContext = `
-[CURRENT USER PROFILE]
-- Name: ${myProfile.fullName}
-- Prayer Habit: ${myProfile.prayerFrequency || myProfile.practicingLevel || 'Regularly prays'}
-- Marriage Timeline: ${myProfile.marriageTimeline || 'Within 6-12 months'}
-- Relocation Preference: ${myProfile.relocationWillingness || 'Flexible'}
-- Living Preference: ${myProfile.livingArrangement || 'Independent home'}
-
-[TARGET MATCH PROFILE]
-- Name: ${target.fullName}
-- Prayer Habit: ${target.prayerFrequency || target.practicingLevel || 'Regularly prays'}
-- Marriage Timeline: ${target.marriageTimeline || 'Within 6-12 months'}
-- Relocation Preference: ${target.relocationWillingness || 'Open to discuss'}
-- Living Preference: ${target.livingArrangement || 'Independent home'}
-`;
-      }
+    if (settings.shareMyProfile && myProfile) {
+      profileContext += `\n[CURRENT USER PROFILE]\n${describeProfile(myProfile)}\n`;
+    }
+    if (sharedTarget) {
+      profileContext += `\n[TARGET MATCH PROFILE]\n${describeProfile(sharedTarget)}\n`;
+    }
+    if (target && !(sharedTarget && settings.shareMyProfile)) {
+      profileContext +=
+        '\nThe user has not shared all profile details with you. Do not assume the missing ones; ask instead.\n';
     }
 
-    if (!session) {
-      session = await AzuraSession.create({
-        userId,
-        targetProfileId: targetProfileId && mongoose.Types.ObjectId.isValid(targetProfileId) ? targetProfileId : undefined,
-        category,
-        messages: [
-          { role: 'system', content: `${AZURA_SYSTEM_PROMPT}\n${AZURA_RULES}\n${profileContext}` },
-          { role: 'user', content: prompt },
-        ],
-      });
-    } else {
-      session.messages.push({ role: 'user', content: prompt });
-      await session.save();
-    }
+    // Names stay on our side even when the user typed them, including earlier in this conversation.
+    const namedId = target?._id ?? session?.targetProfileId;
+    const nameToHide =
+      target?.fullName ?? (namedId ? (await Profile.findById(namedId).select('fullName').lean())?.fullName : undefined);
 
-    // Generate intelligent advice
-    const systemText =
-      session.messages.find((m) => m.role === 'system')?.content ||
-      `${AZURA_SYSTEM_PROMPT}\n${AZURA_RULES}\n${profileContext}`;
-    const history = session.messages.filter((m) => m.role !== 'system').slice(-20);
+    const userMessage = { role: 'user' as const, content: prompt, createdAt: new Date() };
+    const history = [...(session?.messages ?? []).filter((m) => m.role !== 'system'), userMessage]
+      .slice(-20)
+      .map((m) => ({ role: m.role as string, content: redactName(m.content, nameToHide) }));
 
+    const reservation = await settingsService.reserveMessage(userId);
+    let usage = reservation.usage;
+    let isFallback = false;
     let result: { reply: string; actionSuggestions: string[] };
     try {
-      result = await this.callGemini(systemText, history);
+      result = await this.callGemini(`${AZURA_SYSTEM_PROMPT}\n${AZURA_RULES}\n${profileContext}`, history);
     } catch (err) {
       console.error('Azura Gemini error, using fallback:', (err as Error).message);
-      result = await this.generateResponse(prompt, profileContext, targetProfile);
+      isFallback = true;
+      result = await this.generateResponse(prompt, sharedTarget);
+      usage = await settingsService.refundMessage(userId, reservation.key);
     }
-    const { reply, actionSuggestions } = result;
 
-    session.messages.push({
-      role: 'assistant',
-      content: reply,
-      actionSuggestions,
-    });
-    await session.save();
+    const newMessages = [
+      userMessage,
+      {
+        role: 'assistant' as const,
+        content: result.reply,
+        actionSuggestions: result.actionSuggestions,
+        createdAt: new Date(),
+      },
+    ];
+    let savedId: string;
+    if (session) {
+      // If the user deleted this conversation meanwhile, this matches nothing and it stays deleted.
+      await AzuraSession.updateOne(
+        { _id: session._id, userId },
+        {
+          $push: { messages: { $each: newMessages } },
+          ...(target && !session.targetProfileId ? { $set: { targetProfileId: target._id } } : {}),
+        },
+      );
+      savedId = session._id.toString();
+    } else {
+      const created = await AzuraSession.create({
+        userId,
+        targetProfileId: target?._id,
+        category,
+        messages: newMessages,
+      });
+      savedId = created._id.toString();
+    }
 
     return {
-      sessionId: session._id.toString(),
-      response: reply,
-      actionSuggestions,
-      history: session.messages,
+      sessionId: savedId,
+      response: result.reply,
+      actionSuggestions: result.actionSuggestions,
+      isFallback,
+      usage,
     };
   }
 
+  /** Same visibility rules as discovery; an existing mutual match stays accessible. */
+  private async getAccessibleTarget(userId: string, me: any, targetProfileId: string) {
+    const notFound = () => new NotFoundError('Profile not found');
+    if (!me || !mongoose.Types.ObjectId.isValid(targetProfileId)) throw notFound();
+    const target = await Profile.findById(targetProfileId).lean();
+    if (!target || target.gender === me.gender) throw notFound();
+
+    const targetUserId = target.userId.toString();
+    const blocked = await UserBlock.exists({
+      $or: [
+        { blockerId: userId, blockedId: targetUserId },
+        { blockerId: targetUserId, blockedId: userId },
+      ],
+    });
+    if (blocked) throw notFound();
+
+    const discoverable =
+      target.verificationStatus === 'APPROVED' &&
+      target.showInDiscovery !== false &&
+      target.isIncognitoMode !== true &&
+      !checkDealbreakers(me, target as any).blocked;
+    if (!discoverable && !(await hasMutualLike(userId, targetUserId))) throw notFound();
+    return target;
+  }
+
   async getUserSessions(userId: string) {
-    return AzuraSession.find({ userId })
+    const sessions = await AzuraSession.find({ userId })
       .sort({ updatedAt: -1 })
-      .populate('targetProfileId', 'fullName photos prayerFrequency practicingLevel');
+      .populate('targetProfileId', 'fullName photos prayerFrequency practicingLevel')
+      .lean();
+    return sessions.map((s) => this.hideSystemMessages(s));
   }
 
   async getSessionHistory(userId: string, sessionId: string) {
-    return AzuraSession.findOne({ _id: sessionId, userId }).populate(
-      'targetProfileId',
-      'fullName photos prayerFrequency practicingLevel',
-    );
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) throw new NotFoundError('Conversation not found');
+    const session = await AzuraSession.findOne({ _id: sessionId, userId })
+      .populate('targetProfileId', 'fullName photos prayerFrequency practicingLevel')
+      .lean();
+    if (!session) throw new NotFoundError('Conversation not found');
+    return this.hideSystemMessages(session);
+  }
+
+  /** Older conversations stored the internal prompt as a message; never return it. */
+  private hideSystemMessages<T extends { messages: Array<{ role: string }> }>(session: T): T {
+    return { ...session, messages: session.messages.filter((m) => m.role !== 'system') };
   }
 
   async clearSession(userId: string, sessionId: string) {
+    if (!mongoose.Types.ObjectId.isValid(sessionId)) throw new NotFoundError('Conversation not found');
     return AzuraSession.findOneAndDelete({ _id: sessionId, userId });
   }
 
@@ -176,7 +256,6 @@ export class AzuraService {
 
   private async generateResponse(
     prompt: string,
-    profileContext: string,
     targetProfile: any,
   ): Promise<{ reply: string; actionSuggestions: string[] }> {
     const p = prompt.toLowerCase();
@@ -186,9 +265,10 @@ export class AzuraService {
       if (targetProfile) {
         return {
           reply: `✨ **Compatibility Reflection with ${targetProfile.fullName}**\n\n` +
-            `• **Deen & Spiritual Alignment**: Both of you maintain dedication to daily Salah and Islamic values (${targetProfile.prayerFrequency || targetProfile.practicingLevel || 'Prays regularly'}). This forms a blessed foundation for Barakah in your home.\n` +
-            `• **Timeline Readiness**: ${targetProfile.fullName}'s expected timeline is *"${targetProfile.marriageTimeline || 'Within 6-12 months'}"*. Aligning your personal readiness early prevents misunderstandings.\n` +
-            `• **Living & Relocation**: Preferences indicate *"${targetProfile.livingArrangement || 'Independent accommodation'}"* and *"${targetProfile.relocationWillingness || 'Flexible'}"*.\n\n` +
+            `• **Deen**: Their profile says: *"${targetProfile.prayerFrequency || targetProfile.practicingLevel || 'Not stated'}"*.\n` +
+            `• **Timeline**: *"${targetProfile.marriageTimeline || 'Not stated'}"*.\n` +
+            `• **Living & Relocation**: *"${targetProfile.livingArrangement || 'Not stated'}"* and *"${targetProfile.relocationWillingness || 'Not stated'}"*.\n\n` +
+            `Compare these with your own answers before drawing conclusions.\n\n` +
             `**Azura's Neutral Recommendation:**\n` +
             `Schedule a structured discussion around the 8 Premarital Pillars in Stage 4 to evaluate mutual conflict resolution styles and long-term financial expectations.`,
           actionSuggestions: [

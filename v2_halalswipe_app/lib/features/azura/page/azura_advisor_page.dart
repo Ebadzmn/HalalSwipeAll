@@ -4,14 +4,14 @@ import '../../../core/utils/app_colors.dart';
 import '../../home/controller/home_controller.dart';
 import '../controller/azura_controller.dart';
 import '../models/azura_model.dart';
+import '../widgets/azura_markdown.dart';
+import '../widgets/azura_privacy_widgets.dart';
 
 class AzuraAdvisorPage extends StatefulWidget {
   final bool showAppBar;
+  final AzuraController? controller; // for tests
 
-  const AzuraAdvisorPage({
-    super.key,
-    this.showAppBar = false,
-  });
+  const AzuraAdvisorPage({super.key, this.showAppBar = false, this.controller});
 
   @override
   State<AzuraAdvisorPage> createState() => _AzuraAdvisorPageState();
@@ -26,14 +26,15 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
   @override
   void initState() {
     super.initState();
-    _controller = AzuraController();
+    _controller = widget.controller ?? AzuraController();
     _controller.addListener(_scrollToBottom);
+    _controller.loadSettings();
   }
 
   @override
   void dispose() {
     _controller.removeListener(_scrollToBottom);
-    _controller.dispose();
+    if (widget.controller == null) _controller.dispose();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -53,7 +54,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
 
   void _handleSend() {
     final text = _textController.text;
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || _controller.isTyping || _controller.isLimitReached) return;
     _textController.clear();
     _controller.sendMessage(text);
   }
@@ -68,19 +69,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
               elevation: 0.5,
               scrolledUnderElevation: 0,
               title: _buildAppBarTitle(),
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.refresh_rounded, color: AppColors.darkText),
-                  tooltip: 'Reset Conversation',
-                  onPressed: () => _controller.clearChat(),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.info_outline_rounded, color: AppColors.darkText),
-                  tooltip: 'About Azura',
-                  onPressed: () => _showAboutAzuraDialog(context),
-                ),
-                const SizedBox(width: 8),
-              ],
+              actions: [_buildActions(context, null), const SizedBox(width: 8)],
             )
           : null,
       body: SafeArea(
@@ -88,37 +77,47 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
           children: [
             if (!widget.showAppBar) _buildEmbeddedHeader(context),
 
-            // Top Match Context Bar
-            _buildMatchSelectionBar(),
-
-            // Chat Messages list
             Expanded(
-              child: ListenableBuilder(
-                listenable: _controller,
-                builder: (context, _) {
-                  final messages = _controller.messages;
-                  return ListView.builder(
-                    controller: _scrollController,
-                    physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    itemCount: messages.length + (_controller.isTyping ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index == messages.length && _controller.isTyping) {
-                        return _buildTypingIndicator();
-                      }
-                      final msg = messages[index];
-                      return _buildMessageBubble(msg);
-                    },
-                  );
-                },
+              child: _buildGate(
+                () => Column(
+                  children: [
+                    // Top Match Context Bar
+                    _buildMatchSelectionBar(),
+
+                    // Chat Messages list
+                    Expanded(
+                      child: ListenableBuilder(
+                        listenable: _controller,
+                        builder: (context, _) {
+                          final messages = _controller.messages;
+                          return ListView.builder(
+                            controller: _scrollController,
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                            itemCount: messages.length + (_controller.isTyping ? 1 : 0),
+                            itemBuilder: (context, index) {
+                              if (index == messages.length && _controller.isTyping) {
+                                return _buildTypingIndicator();
+                              }
+                              final msg = messages[index];
+                              return _buildMessageBubble(msg);
+                            },
+                          );
+                        },
+                      ),
+                    ),
+
+                    // Prompt Suggestions Chips
+                    _buildPromptSuggestionsBar(),
+
+                    _buildUsageLine(),
+
+                    // Bottom Input Bar
+                    _buildBottomInputBar(),
+                  ],
+                ),
               ),
             ),
-
-            // Prompt Suggestions Chips
-            _buildPromptSuggestionsBar(),
-
-            // Bottom Input Bar
-            _buildBottomInputBar(),
           ],
         ),
       ),
@@ -134,56 +133,54 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
             gradient: AppColors.darkBurgundyGradient,
             shape: BoxShape.circle,
             boxShadow: [
-              BoxShadow(
-                color: AppColors.primaryBurgundy.withOpacity(0.2),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
+              BoxShadow(color: AppColors.primaryBurgundy.withOpacity(0.2), blurRadius: 6, offset: const Offset(0, 2)),
             ],
           ),
           child: const Icon(Icons.auto_awesome, color: Colors.white, size: 18),
         ),
         const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Text(
-                  'Azura AI',
-                  style: GoogleFonts.playfairDisplay(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.darkText,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8F5E9),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Halal Guard',
-                    style: GoogleFonts.inter(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: const Color(0xFF2E7D32),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(
+                  children: [
+                    Text(
+                      'Azura AI',
+                      style: GoogleFonts.playfairDisplay(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.darkText,
+                      ),
                     ),
-                  ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(color: const Color(0xFFE8F5E9), borderRadius: BorderRadius.circular(8)),
+                      child: Text(
+                        'Halal Guard',
+                        style: GoogleFonts.inter(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF2E7D32),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            Text(
-              'Neutral Premarital & Compatibility Advisor',
-              style: GoogleFonts.inter(
-                fontSize: 11,
-                color: AppColors.mutedText,
               ),
-            ),
-          ],
+              Text(
+                'Neutral Premarital & Compatibility Advisor',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(fontSize: 11, color: AppColors.mutedText),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -195,34 +192,95 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
       decoration: BoxDecoration(
         color: Colors.white,
         border: Border(bottom: BorderSide(color: AppColors.borderLight)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.02),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 6, offset: const Offset(0, 2))],
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          _buildAppBarTitle(),
-          Row(
-            children: [
-              IconButton(
-                icon: const Icon(Icons.refresh_rounded, color: AppColors.darkText, size: 22),
-                tooltip: 'Reset Conversation',
-                onPressed: () => _controller.clearChat(),
-              ),
-              IconButton(
-                icon: const Icon(Icons.info_outline_rounded, color: AppColors.darkText, size: 22),
-                tooltip: 'About Azura',
-                onPressed: () => _showAboutAzuraDialog(context),
-              ),
-            ],
+          Expanded(child: _buildAppBarTitle()),
+          _buildActions(context, 22),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActions(BuildContext context, double? size) {
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_controller.hasConsented) ...[
+            IconButton(
+              icon: Icon(Icons.delete_outline_rounded, color: AppColors.darkText, size: size),
+              tooltip: 'Delete Conversation',
+              onPressed: _controller.isTyping ? null : _confirmClearChat,
+            ),
+            IconButton(
+              icon: Icon(Icons.privacy_tip_outlined, color: AppColors.darkText, size: size),
+              tooltip: 'Azura Privacy',
+              onPressed: () => showAzuraPrivacySheet(context, _controller),
+            ),
+          ],
+          IconButton(
+            icon: Icon(Icons.info_outline_rounded, color: AppColors.darkText, size: size),
+            tooltip: 'About Azura',
+            onPressed: () => _showAboutAzuraDialog(context),
           ),
         ],
       ),
+    );
+  }
+
+  Future<void> _confirmClearChat() async {
+    final ok = await confirmAzuraAction(
+      context,
+      title: 'Delete this conversation?',
+      body: 'It will be permanently deleted from your account and a new one will start.',
+      action: 'Delete',
+    );
+    if (!ok) return;
+    final error = await _controller.clearChat();
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error), behavior: SnackBarBehavior.floating));
+    }
+  }
+
+  Widget _buildUsageLine() {
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        final usage = _controller.usage;
+        if (usage == null) return const SizedBox.shrink();
+        final reset = usage.resetsAt;
+        final text = _controller.isLimitReached
+            ? 'Daily limit reached.${reset == null ? '' : ' More messages at ${TimeOfDay.fromDateTime(reset).format(context)}.'}'
+            : '${usage.remaining} of ${usage.limit} messages left today';
+        return Container(
+          width: double.infinity,
+          color: Colors.white,
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.inter(fontSize: 11, color: AppColors.mutedText),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Consent, loading and error states replace the whole chat.
+  Widget _buildGate(Widget Function() chat) {
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        if (_controller.hasConsented) return chat();
+        if (_controller.settings != null) return AzuraConsentView(controller: _controller);
+        final error = _controller.settingsError;
+        if (error != null) return AzuraSettingsErrorView(message: error, onRetry: _controller.loadSettings);
+        return const Center(child: CircularProgressIndicator(color: AppColors.primaryBurgundy));
+      },
     );
   }
 
@@ -245,25 +303,22 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
                 children: [
                   const Icon(Icons.people_outline_rounded, size: 16, color: AppColors.primaryBurgundy),
                   const SizedBox(width: 6),
-                  Text(
-                    'Analyze with a Specific Match:',
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primaryBurgundy,
+                  Expanded(
+                    child: Text(
+                      'Analyze with a Specific Match:',
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primaryBurgundy,
+                      ),
                     ),
                   ),
-                  const Spacer(),
                   if (selected != null)
                     InkWell(
                       onTap: () => _controller.clearSelectedProfile(),
                       child: Text(
                         'Clear selection',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: AppColors.rosePink,
-                          fontWeight: FontWeight.w500,
-                        ),
+                        style: GoogleFonts.inter(fontSize: 11, color: AppColors.rosePink, fontWeight: FontWeight.w500),
                       ),
                     ),
                 ],
@@ -282,6 +337,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
                         child: InkWell(
                           borderRadius: BorderRadius.circular(20),
                           onTap: () {
+                            if (_controller.isTyping || _controller.isLimitReached) return;
                             if (isCurrent) {
                               _controller.clearSelectedProfile();
                             } else {
@@ -311,10 +367,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                CircleAvatar(
-                                  radius: 12,
-                                  backgroundImage: NetworkImage(p.imageUrl),
-                                ),
+                                CircleAvatar(radius: 12, backgroundImage: NetworkImage(p.imageUrl)),
                                 const SizedBox(width: 7),
                                 Text(
                                   p.name,
@@ -361,19 +414,14 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
           if (!isUser) ...[
             Container(
               padding: const EdgeInsets.all(7),
-              decoration: const BoxDecoration(
-                gradient: AppColors.darkBurgundyGradient,
-                shape: BoxShape.circle,
-              ),
+              decoration: const BoxDecoration(gradient: AppColors.darkBurgundyGradient, shape: BoxShape.circle),
               child: const Icon(Icons.auto_awesome, color: Colors.white, size: 14),
             ),
             const SizedBox(width: 8),
           ],
           Flexible(
             child: Container(
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.of(context).size.width * 0.78,
-              ),
+              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: BoxDecoration(
                 color: isUser ? AppColors.primaryBurgundy : Colors.white,
@@ -385,18 +433,14 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
                 ),
                 border: isUser ? null : Border.all(color: AppColors.borderLight),
                 boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.04),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
+                  BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6, offset: const Offset(0, 2)),
                 ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    msg.text,
+                  Text.rich(
+                    isUser ? TextSpan(text: msg.text) : azuraMarkdown(msg.text),
                     style: GoogleFonts.inter(
                       fontSize: 14,
                       height: 1.45,
@@ -426,12 +470,14 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
                                 children: [
                                   const Icon(Icons.touch_app_outlined, size: 12, color: AppColors.rosePink),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    s,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.primaryBurgundy,
+                                  Flexible(
+                                    child: Text(
+                                      s,
+                                      style: GoogleFonts.inter(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.primaryBurgundy,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -466,10 +512,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
         children: [
           Container(
             padding: const EdgeInsets.all(7),
-            decoration: const BoxDecoration(
-              gradient: AppColors.darkBurgundyGradient,
-              shape: BoxShape.circle,
-            ),
+            decoration: const BoxDecoration(gradient: AppColors.darkBurgundyGradient, shape: BoxShape.circle),
             child: const Icon(Icons.auto_awesome, color: Colors.white, size: 14),
           ),
           const SizedBox(width: 8),
@@ -494,11 +537,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
                 const SizedBox(width: 10),
                 Text(
                   'Azura is reflecting...',
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontStyle: FontStyle.italic,
-                    color: AppColors.mutedText,
-                  ),
+                  style: GoogleFonts.inter(fontSize: 12, fontStyle: FontStyle.italic, color: AppColors.mutedText),
                 ),
               ],
             ),
@@ -540,11 +579,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
                       const SizedBox(width: 6),
                       Text(
                         item.title,
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.darkText,
-                        ),
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.darkText),
                       ),
                     ],
                   ),
@@ -594,11 +629,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
                 gradient: AppColors.pinkAccentGradient,
                 shape: BoxShape.circle,
                 boxShadow: [
-                  BoxShadow(
-                    color: AppColors.rosePink.withOpacity(0.3),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
+                  BoxShadow(color: AppColors.rosePink.withOpacity(0.3), blurRadius: 6, offset: const Offset(0, 2)),
                 ],
               ),
               child: IconButton(
@@ -624,11 +655,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
             const SizedBox(width: 8),
             Text(
               'About Azura AI',
-              style: GoogleFonts.playfairDisplay(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.darkText,
-              ),
+              style: GoogleFonts.playfairDisplay(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.darkText),
             ),
           ],
         ),
@@ -641,11 +668,20 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
               style: GoogleFonts.inter(fontSize: 13, color: AppColors.darkText, height: 1.4),
             ),
             const SizedBox(height: 12),
-            _buildDialogBullet('Objective Compatibility', 'Assesses alignments in Deen, lifestyle, and values without bias.'),
+            _buildDialogBullet(
+              'Objective Compatibility',
+              'Assesses alignments in Deen, lifestyle, and values without bias.',
+            ),
             const SizedBox(height: 8),
-            _buildDialogBullet('Respectful Conversation', 'Provides high-adab icebreakers and Stage 4 premarital discussion topics.'),
+            _buildDialogBullet(
+              'Respectful Conversation',
+              'Provides high-adab icebreakers and Stage 4 premarital discussion topics.',
+            ),
             const SizedBox(height: 8),
-            _buildDialogBullet('Halal Safe Guard', 'Never issues religious rulings (fatwa) or pressures matches to proceed.'),
+            _buildDialogBullet(
+              'Halal Safe Guard',
+              'Never issues religious rulings (fatwa) or pressures matches to proceed.',
+            ),
           ],
         ),
         actions: [
@@ -653,10 +689,7 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
             onPressed: () => Navigator.pop(context),
             child: Text(
               'Understood',
-              style: GoogleFonts.inter(
-                fontWeight: FontWeight.w600,
-                color: AppColors.primaryBurgundy,
-              ),
+              style: GoogleFonts.inter(fontWeight: FontWeight.w600, color: AppColors.primaryBurgundy),
             ),
           ),
         ],
@@ -668,14 +701,23 @@ class _AzuraAdvisorPageState extends State<AzuraAdvisorPage> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('• ', style: TextStyle(color: AppColors.rosePink, fontWeight: FontWeight.bold)),
+        const Text(
+          '• ',
+          style: TextStyle(color: AppColors.rosePink, fontWeight: FontWeight.bold),
+        ),
         Expanded(
           child: RichText(
             text: TextSpan(
               style: GoogleFonts.inter(fontSize: 12, color: AppColors.darkText),
               children: [
-                TextSpan(text: '$title: ', style: const TextStyle(fontWeight: FontWeight.bold)),
-                TextSpan(text: desc, style: const TextStyle(color: AppColors.mutedText)),
+                TextSpan(
+                  text: '$title: ',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                TextSpan(
+                  text: desc,
+                  style: const TextStyle(color: AppColors.mutedText),
+                ),
               ],
             ),
           ),

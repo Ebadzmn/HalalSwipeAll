@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Barakah Room · HalalSwipe</title>
+  <link rel="stylesheet" href="/barakah-room/assets/join.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <span class="brand-mark">◆</span>
+      <span class="brand-name">HalalSwipe</span>
+      <span class="brand-tag">Barakah Room</span>
+    </header>
+
+    <!-- Step 1: send code -->
+    <section id="step-request" class="card" hidden>
+      <h1>Assalamu Alaikum<span id="wali-name-greet"></span></h1>
+      <p class="lead">You have been invited as a Wali / chaperone to a family introduction video meeting.</p>
+      <p class="muted">To keep the room private, we will email a 6-digit code to the address this invitation was sent to.</p>
+      <button id="btn-request" class="btn primary">Email me a code</button>
+      <p id="request-error" class="error" role="alert"></p>
+    </section>
+
+    <!-- Step 2: verify -->
+    <section id="step-verify" class="card" hidden>
+      <h1>Enter your code</h1>
+      <p class="lead">We sent a 6-digit code to <strong id="masked-email"></strong>. It expires in 10 minutes.</p>
+      <p id="meeting-when" class="when" hidden></p>
+      <form id="form-verify" autocomplete="one-time-code">
+        <input id="otp" class="otp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="••••••" aria-label="6-digit code" required />
+        <button id="btn-verify" class="btn primary" type="submit">Verify &amp; continue</button>
+      </form>
+      <button id="btn-resend" class="btn link" type="button" disabled>Resend code</button>
+      <p id="verify-error" class="error" role="alert"></p>
+    </section>
+
+    <!-- Step 3: lobby / room -->
+    <section id="step-room" class="room" hidden>
+      <div class="room-head">
+        <div>
+          <h2>Barakah Room</h2>
+          <p id="room-status" class="muted">Connecting…</p>
+        </div>
+        <span id="room-when" class="pill"></span>
+      </div>
+      <div id="grid" class="grid">
+        <div class="tile local" id="tile-local"><span class="tile-label">You</span></div>
+      </div>
+      <div class="controls">
+        <button id="btn-mic" class="ctl" aria-pressed="false" title="Mute / unmute">🎙️<span>Mic</span></button>
+        <button id="btn-cam" class="ctl" aria-pressed="false" title="Camera on / off">📷<span>Camera</span></button>
+        <button id="btn-leave" class="ctl danger" title="Leave the room">✕<span>Leave</span></button>
+      </div>
+      <p class="muted small">Only the two participants and you (verified by email) can join this room. Leaving does not end it for others.</p>
+    </section>
+
+    <!-- Terminal states -->
+    <section id="step-message" class="card" hidden>
+      <h1 id="msg-title">Something went wrong</h1>
+      <p id="msg-body" class="lead"></p>
+      <button id="btn-rejoin" class="btn primary" hidden>Rejoin the room</button>
+    </section>
+  </main>
+
+  <script src="/barakah-room/assets/agora.js"></script>
+  <script src="/barakah-room/assets/join.js"></script>
+</body>
+</html>

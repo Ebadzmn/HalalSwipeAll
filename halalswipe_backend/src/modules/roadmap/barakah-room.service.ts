@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import mongoose from 'mongoose';
 import { Match, Profile, BarakahMeeting, User } from '../../database/models';
 import { generateAgoraRtcToken } from '../../config/agora';
 import { NotFoundError } from '../../common/errors/not-found.error';
@@ -17,6 +18,29 @@ export type BarakahTokenActor =
 
 const MAX_WALI_OTP_ATTEMPTS = 5;
 const WALI_OTP_TTL_MS = 10 * 60 * 1000;
+const WALI_OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+/** A meeting is considered over this long after its scheduled end. */
+const MEETING_GRACE_MS = 60 * 60 * 1000;
+
+/** Escapes user-supplied text before it goes into an HTML email. */
+function escapeHtml(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function waliJoinBaseUrl(): string {
+  return (env.WALI_JOIN_BASE_URL || env.APP_WEB_URL).replace(/\/$/, '');
+}
+
+/** True once the meeting's scheduled end (+ grace) has passed. */
+export function isMeetingOver(meeting: { scheduledAt: Date; durationMin: number }): boolean {
+  const end = new Date(meeting.scheduledAt).getTime() + (meeting.durationMin || 30) * 60 * 1000;
+  return end + MEETING_GRACE_MS < Date.now();
+}
 
 function hashSecret(value: string): string {
   return crypto.createHash('sha256').update(value).digest('hex');
@@ -59,14 +83,28 @@ export class BarakahRoomService {
       throw new ForbiddenError('Same-gender roadmap meetings are not permitted');
     }
 
+    const scheduledCheck = new Date(scheduledAt);
+    if (scheduledCheck.getTime() < Date.now() - 5 * 60 * 1000) {
+      throw new BadRequestError('Please choose a future date and time for the meeting');
+    }
+    if (scheduledCheck.getTime() > Date.now() + 180 * 24 * 60 * 60 * 1000) {
+      throw new BadRequestError('Meetings can be scheduled at most 6 months ahead');
+    }
+
     const existingMeeting = await BarakahMeeting.findOne({
       matchId,
       isCompleted: false,
-    }).lean();
+    });
     if (existingMeeting) {
-      throw new BadRequestError(
-        'A Barakah Room meeting is already scheduled for this match and cannot be changed.',
-      );
+      if (isMeetingOver(existingMeeting)) {
+        // Past meeting that was never closed: complete it so a new one can be scheduled.
+        existingMeeting.isCompleted = true;
+        await existingMeeting.save();
+      } else {
+        throw new BadRequestError(
+          'A Barakah Room meeting is already scheduled. Cancel it first to choose a new time.',
+        );
+      }
     }
 
     const hostProfile = profiles.find((p) => p.userId.toString() === userId);
@@ -139,6 +177,45 @@ export class BarakahRoomService {
         waliInvited: Boolean(resolvedWaliEmail),
       },
     };
+  }
+
+  /**
+   * Cancels an upcoming meeting (either match participant). Frees the match to reschedule.
+   */
+  async cancelMeeting(userId: string, meetingId: string) {
+    const meeting = await BarakahMeeting.findById(meetingId);
+    if (!meeting) {
+      throw new NotFoundError('Meeting session not found');
+    }
+    const match = await Match.findById(meeting.matchId);
+    if (!match || (match.user1Id.toString() !== userId && match.user2Id.toString() !== userId)) {
+      throw new ForbiddenError('Only match participants can cancel this meeting');
+    }
+    if (meeting.isCompleted) {
+      throw new BadRequestError('This meeting has already ended or been cancelled');
+    }
+
+    meeting.isCompleted = true;
+    meeting.cancelledAt = new Date();
+    meeting.cancelledBy = new mongoose.Types.ObjectId(userId);
+    // Invalidate any outstanding Wali invite / OTP.
+    meeting.waliInviteTokenHash = undefined;
+    meeting.waliOtpHash = undefined;
+    meeting.waliOtpExpiresAt = undefined;
+    await meeting.save();
+
+    const partnerId = match.user1Id.toString() === userId ? match.user2Id.toString() : match.user1Id.toString();
+    try {
+      getIO().to(`user:${partnerId}`).emit('roadmap_stage_updated', {
+        matchId: match._id.toString(),
+        event: 'BARAKAH_MEETING_CANCELLED',
+        meetingId: meeting._id.toString(),
+      });
+    } catch {
+      // socket not initialised (scripts/tests)
+    }
+
+    return { meetingId: meeting._id, cancelled: true };
   }
 
   /**
@@ -228,11 +305,18 @@ export class BarakahRoomService {
     if (!meeting.waliEmail) {
       throw new BadRequestError('No Wali email is associated with this invitation');
     }
+    if (meeting.waliOtpSentAt && Date.now() - meeting.waliOtpSentAt.getTime() < WALI_OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.ceil(
+        (WALI_OTP_RESEND_COOLDOWN_MS - (Date.now() - meeting.waliOtpSentAt.getTime())) / 1000,
+      );
+      throw new BadRequestError(`Please wait ${waitSec} seconds before requesting a new code`);
+    }
 
     const otp = crypto.randomInt(100000, 1000000).toString();
     meeting.waliOtpHash = hashSecret(otp);
     meeting.waliOtpExpiresAt = new Date(Date.now() + WALI_OTP_TTL_MS);
     meeting.waliOtpAttempts = 0;
+    meeting.waliOtpSentAt = new Date();
     await meeting.save();
 
     await sendEmail({
@@ -244,7 +328,7 @@ export class BarakahRoomService {
         `This code expires in 10 minutes. Do not share this code with anyone.\n\n` +
         `JazakAllahu Khayran,\nTeam HalalSwipe`,
       html:
-        `<p>Assalamu Alaikum <strong>${meeting.waliName || 'Guardian'}</strong>,</p>` +
+        `<p>Assalamu Alaikum <strong>${escapeHtml(meeting.waliName || 'Guardian')}</strong>,</p>` +
         `<p>Your 6-digit verification code to join the Barakah Room is:</p>` +
         `<h2 style="letter-spacing: 4px;">${otp}</h2>` +
         `<p>This code expires in 10 minutes. Do not share this code with anyone.</p>` +
@@ -254,7 +338,10 @@ export class BarakahRoomService {
     return {
       maskedEmail: maskEmail(meeting.waliEmail),
       expiresInSeconds: WALI_OTP_TTL_MS / 1000,
+      resendAfterSeconds: WALI_OTP_RESEND_COOLDOWN_MS / 1000,
       waliName: meeting.waliName,
+      scheduledAt: meeting.scheduledAt,
+      durationMin: meeting.durationMin,
     };
   }
 
@@ -314,6 +401,7 @@ export class BarakahRoomService {
 
     return {
       waliAccessToken,
+      appId: env.AGORA_APP_ID,
       meetingId: meeting._id,
       channelName: meeting.channelName,
       token,
@@ -333,6 +421,10 @@ export class BarakahRoomService {
 
     if (!meeting) {
       throw new NotFoundError('Meeting session not found');
+    }
+    if (!meeting.isCompleted && isMeetingOver(meeting)) {
+      meeting.isCompleted = true;
+      await meeting.save();
     }
     if (meeting.isCompleted) {
       throw new ForbiddenError('This Barakah Room meeting has already ended');
@@ -370,6 +462,7 @@ export class BarakahRoomService {
     const token = generateAgoraRtcToken(meeting.channelName, 0, 'publisher', meeting.durationMin * 60);
 
     return {
+      appId: env.AGORA_APP_ID,
       meetingId: meeting._id,
       channelName: meeting.channelName,
       token,
@@ -391,8 +484,7 @@ export class BarakahRoomService {
     agendaNote: string;
     inviteToken: string;
   }) {
-    const webJoinUrl = `${env.APP_WEB_URL.replace(/\/$/, '')}/barakah-room/join?token=${params.inviteToken}`;
-    const deepLinkUrl = `halalswipe://barakah-room/join?token=${params.inviteToken}`;
+    const webJoinUrl = `${waliJoinBaseUrl()}/barakah-room/join?token=${params.inviteToken}`;
     const formattedDate = params.scheduledAt.toUTCString();
 
     await sendEmail({
@@ -405,21 +497,19 @@ export class BarakahRoomService {
         `Duration: ${params.durationMin} minutes\n` +
         `Agenda: ${params.agendaNote}\n\n` +
         `No account registration is required. Open the link below and verify with a one-time code sent to this email:\n` +
-        `Web Link: ${webJoinUrl}\n` +
-        `App Link: ${deepLinkUrl}\n\n` +
+        `Join link: ${webJoinUrl}\n\n` +
         `Privacy Notice: Only the two match participants and you (verified via this email) can join this room.\n\n` +
         `JazakAllahu Khayran,\nTeam HalalSwipe`,
       html:
-        `<p>Assalamu Alaikum <strong>${params.waliName}</strong>,</p>` +
-        `<p><strong>${params.hostName}</strong> has invited you as a <strong>Wali / Chaperone (${params.waliRelationship})</strong> to join a supervised Barakah Room video meeting on <strong>HalalSwipe</strong>.</p>` +
+        `<p>Assalamu Alaikum <strong>${escapeHtml(params.waliName)}</strong>,</p>` +
+        `<p><strong>${escapeHtml(params.hostName)}</strong> has invited you as a <strong>Wali / Chaperone (${escapeHtml(params.waliRelationship)})</strong> to join a supervised Barakah Room video meeting on <strong>HalalSwipe</strong>.</p>` +
         `<ul>` +
-        `<li><strong>Date &amp; Time:</strong> ${formattedDate}</li>` +
+        `<li><strong>Date &amp; Time:</strong> ${escapeHtml(formattedDate)}</li>` +
         `<li><strong>Duration:</strong> ${params.durationMin} minutes</li>` +
-        `<li><strong>Agenda:</strong> ${params.agendaNote}</li>` +
+        `<li><strong>Agenda:</strong> ${escapeHtml(params.agendaNote)}</li>` +
         `</ul>` +
         `<p><strong>No account registration is required.</strong> Click below and enter the 6-digit verification code sent to this email:</p>` +
         `<p><a href="${webJoinUrl}" style="display:inline-block;padding:12px 20px;background:#059669;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">Join Barakah Room</a></p>` +
-        `<p style="font-size:12px;color:#64748b;">Or open in app: <a href="${deepLinkUrl}">${deepLinkUrl}</a></p>` +
         `<p style="font-size:12px;color:#64748b;">Privacy Notice: Only the two match participants and the invited Wali verified via this email can join this room.</p>` +
         `<p>JazakAllahu Khayran,<br/>Team HalalSwipe</p>`,
     });

@@ -1,11 +1,29 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/network/network_caller.dart';
 import '../../../core/services/service_locator.dart';
 import '../../home/controller/home_controller.dart';
 import '../models/azura_model.dart';
+import '../models/azura_settings.dart';
 
 class AzuraController extends ChangeNotifier {
+  final NetworkCaller _network;
+  AzuraSettings? _settings;
+  AzuraUsage? _usage;
+  String? _settingsError;
+  bool _disposed = false;
+
+  /// Null until loaded from the server.
+  AzuraSettings? get settings => _settings;
+  AzuraUsage? get usage => _usage;
+  String? get settingsError => _settingsError;
+  bool get hasConsented => _settings?.hasConsented ?? false;
+  bool get isLimitReached =>
+      _usage != null &&
+      _usage!.remaining <= 0 &&
+      (_usage!.resetsAt == null || DateTime.now().isBefore(_usage!.resetsAt!));
+
   final List<AzuraMessage> _messages = [];
   bool _isTyping = false;
   String? _currentSessionId;
@@ -43,8 +61,60 @@ class AzuraController extends ChangeNotifier {
     ),
   ];
 
-  AzuraController() {
+  AzuraController({NetworkCaller? network}) : _network = network ?? ServiceLocator.networkCaller {
     _initWelcome();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  // Replies can arrive after the page is closed.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  void _applySettings(Map<String, dynamic> json) {
+    _settings = AzuraSettings.fromJson(json);
+    _usage = _settings!.usage;
+  }
+
+  Future<void> loadSettings() async {
+    _settingsError = null;
+    notifyListeners();
+    final res = await _network.getRequest<Map<String, dynamic>>(endpoint: ApiEndpoints.azuraSettings);
+    if (res.isSuccess && res.data != null) {
+      _applySettings(res.data!);
+    } else {
+      _settingsError = res.message ?? 'Could not load Azura. Please try again.';
+    }
+    notifyListeners();
+  }
+
+  /// Returns an error message, or null on success.
+  Future<String?> updateSettings({bool? consent, bool? shareMyProfile, bool? shareMatchProfile}) async {
+    final res = await _network.putRequest<Map<String, dynamic>>(
+      endpoint: ApiEndpoints.azuraSettings,
+      body: {
+        'consent': ?consent,
+        'shareMyProfile': ?shareMyProfile,
+        'shareMatchProfile': ?shareMatchProfile,
+      },
+    );
+    if (!res.isSuccess || res.data == null) return res.message ?? 'Could not save. Please try again.';
+    _applySettings(res.data!);
+    notifyListeners();
+    return null;
+  }
+
+  Future<String?> deleteAllConversations() async {
+    final res = await _network.deleteRequest<Map<String, dynamic>>(endpoint: ApiEndpoints.azuraSessions);
+    if (!res.isSuccess) return res.message ?? 'Could not delete. Please try again.';
+    _resetLocalChat();
+    return null;
   }
 
   void _initWelcome() {
@@ -74,7 +144,7 @@ class AzuraController extends ChangeNotifier {
   }
 
   Future<void> sendMessage(String text) async {
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || _isTyping || !hasConsented || isLimitReached) return;
 
     final userMsg = AzuraMessage(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
@@ -89,7 +159,7 @@ class AzuraController extends ChangeNotifier {
 
     try {
       // 1. Try real backend API call
-      final response = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
+      final response = await _network.postRequest<Map<String, dynamic>>(
         endpoint: ApiEndpoints.azuraAsk,
         body: {
           'prompt': text.trim(),
@@ -101,30 +171,60 @@ class AzuraController extends ChangeNotifier {
       if (response.isSuccess && response.data != null) {
         final data = response.data!;
         _currentSessionId = data['sessionId'] as String?;
+        if (data['usage'] is Map) _usage = AzuraUsage.fromJson(Map<String, dynamic>.from(data['usage'] as Map));
         final replyText = data['response'] as String? ?? 'Assalamu Alaikum. How can I assist you further?';
         final suggestions = (data['actionSuggestions'] as List<dynamic>?)?.map((e) => e.toString()).toList();
 
         final botMsg = AzuraMessage(
           id: DateTime.now().millisecondsSinceEpoch.toString(),
-          text: replyText,
+          text: data['isFallback'] == true ? '$_generalGuidanceNote$replyText' : replyText,
           role: AzuraRole.azura,
           timestamp: DateTime.now(),
           actionSuggestions: suggestions,
         );
         _messages.add(botMsg);
+      } else if (const [403, 404, 429].contains(response.statusCode)) {
+        // Refused on purpose: explain why, never cover it with a canned answer.
+        _messages.remove(userMsg);
+        String reason;
+        if (response.statusCode == 404) {
+          _selectedProfileForAnalysis = null;
+          reason = 'This profile is no longer available, so I cannot discuss it.';
+        } else if (response.statusCode == 429 && response.errors is Map) {
+          _usage = AzuraUsage.fromJson(Map<String, dynamic>.from(response.errors as Map));
+          reason = 'You have used all your Azura messages for today.';
+        } else {
+          reason = response.message ?? 'Azura could not answer right now.';
+        }
+        _messages.add(AzuraMessage(
+          id: '${userMsg.id}_notice',
+          text: reason,
+          role: AzuraRole.azura,
+          timestamp: DateTime.now(),
+        ));
+        if (response.statusCode == 403) await loadSettings();
       } else {
-        // Fallback to local generator
-        final reply = _generateFallbackResponse(text.trim());
-        _messages.add(reply);
+        _messages.add(_offlineReply(text.trim()));
       }
     } catch (_) {
-      // Fallback in case of network unavailability
-      final reply = _generateFallbackResponse(text.trim());
-      _messages.add(reply);
+      _messages.add(_offlineReply(text.trim()));
     } finally {
       _isTyping = false;
       notifyListeners();
     }
+  }
+
+  static const _generalGuidanceNote = '*The AI coach is unavailable right now. Here is general guidance:*\n\n';
+
+  AzuraMessage _offlineReply(String input) {
+    final reply = _generateFallbackResponse(input);
+    return AzuraMessage(
+      id: reply.id,
+      text: '$_generalGuidanceNote${reply.text}',
+      role: reply.role,
+      timestamp: reply.timestamp,
+      actionSuggestions: reply.actionSuggestions,
+    );
   }
 
   AzuraMessage _generateFallbackResponse(String input) {
@@ -136,7 +236,7 @@ class AzuraController extends ChangeNotifier {
         return AzuraMessage(
           id: DateTime.now().millisecondsSinceEpoch.toString(),
           text: '✨ **Compatibility Reflection with ${p.name} (${p.matchPercentage}% Match)**\n\n'
-              '• **Deen & Salah**: Both of you value daily prayers (${p.prayerHabit}). This offers a strong foundation for spiritual barakah.\n'
+              '• **Deen & Salah**: Their profile says "${p.prayerHabit}". Compare this with your own routine.\n'
               '• **Timeline**: ${p.name}\'s expected timeline is *"${p.marriageTimeline}"*. Aligning your personal readiness early ensures no false expectations.\n'
               '• **Living & Relocation**: ${p.livingPreference}, and ${p.relocation}.\n\n'
               '**Azura\'s Neutral Recommendation:**\n'
@@ -216,7 +316,18 @@ class AzuraController extends ChangeNotifier {
     }
   }
 
-  void clearChat() {
+  /// Deletes the current conversation from the server too. Returns an error message, or null.
+  Future<String?> clearChat() async {
+    final id = _currentSessionId;
+    if (id != null) {
+      final res = await _network.deleteRequest<Map<String, dynamic>>(endpoint: ApiEndpoints.azuraSession(id));
+      if (!res.isSuccess) return res.message ?? 'Could not delete. Please try again.';
+    }
+    _resetLocalChat();
+    return null;
+  }
+
+  void _resetLocalChat() {
     _messages.clear();
     _currentSessionId = null;
     _initWelcome();

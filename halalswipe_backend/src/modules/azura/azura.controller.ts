@@ -1,9 +1,11 @@
 import { Response } from 'express';
 import { AzuraService } from './azura.service';
+import { AzuraSettingsService } from './azura.settings.service';
 import { AuthenticatedRequest } from '../../common/interfaces/authenticated-request.interface';
 import { ResponseBuilder } from '../../common/utils/response-builder';
 
 const azuraService = new AzuraService();
+const settingsService = new AzuraSettingsService();
 
 export class AzuraController {
   static ask = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
@@ -16,6 +18,21 @@ export class AzuraController {
       category,
     );
     ResponseBuilder.success(res, answer, 'Azura response generated');
+  };
+
+  static getSettings = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    ResponseBuilder.success(res, await settingsService.getSettings(req.user!.id), 'Azura settings retrieved');
+  };
+
+  static updateSettings = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const { consent, shareMyProfile, shareMatchProfile } = req.body;
+    const settings = await settingsService.updateSettings(req.user!.id, { consent, shareMyProfile, shareMatchProfile });
+    ResponseBuilder.success(res, settings, 'Azura settings updated');
+  };
+
+  static clearAllSessions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const result = await settingsService.deleteAllSessions(req.user!.id);
+    ResponseBuilder.success(res, result, 'All Azura conversations deleted');
   };
 
   static getSessions = async (req: AuthenticatedRequest, res: Response): Promise<void> => {

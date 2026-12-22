@@ -214,20 +214,27 @@ class RoadmapController extends ChangeNotifier {
             orElse: () => conn.currentStage,
           );
 
-          BarakahRoomMeeting? syncedMeeting = conn.barakahMeeting;
+          // Only an upcoming / live meeting counts; completed or cancelled ones are history.
+          BarakahRoomMeeting? syncedMeeting;
           final List rawMeetings = data['meetings'] as List? ?? [];
-          if (rawMeetings.isNotEmpty && rawMeetings.first is Map) {
-            final m = Map<String, dynamic>.from(rawMeetings.first);
+          for (final raw in rawMeetings) {
+            if (raw is! Map) continue;
+            final m = Map<String, dynamic>.from(raw);
+            if (m['isCompleted'] == true || m['isCancelled'] == true) continue;
             final parsedTime = DateTime.tryParse(m['scheduledAt']?.toString() ?? '');
-            if (parsedTime != null) {
-              syncedMeeting = BarakahRoomMeeting(
-                meetingId: m['id']?.toString() ?? m['_id']?.toString(),
-                scheduledAt: parsedTime,
-                meetingTitle: 'Halal Family Introduction & Discussion',
-                chaperoneName: m['waliName']?.toString() ?? 'Guardian',
-                isConfirmed: m['isInvitationAccepted'] == true || true,
-              );
-            }
+            if (parsedTime == null) continue;
+            syncedMeeting = BarakahRoomMeeting(
+              meetingId: m['id']?.toString() ?? m['_id']?.toString(),
+              scheduledAt: parsedTime.toLocal(),
+              meetingTitle: 'Halal Family Introduction & Discussion',
+              chaperoneName: m['waliName']?.toString() ?? 'Guardian',
+              agendaNote: m['agendaNote']?.toString() ??
+                  'Initial respectful family introduction and values conversation.',
+              isConfirmed: true,
+              isWaliAccepted: m['isInvitationAccepted'] == true,
+              isWaliInvited: m['waliInvited'] == true,
+            );
+            break;
           }
 
           final Set<String> syncedNikahTasks =
@@ -243,6 +250,7 @@ class RoadmapController extends ChangeNotifier {
             topicDetails: topicDetailsMap,
             stageHistory: stageHistory,
             barakahMeeting: syncedMeeting,
+            clearBarakahMeeting: syncedMeeting == null,
             daysInCurrentStage: data['daysInCurrentStage'] as int? ?? conn.daysInCurrentStage,
             totalJourneyDays: data['totalDaysInJourney'] as int? ?? conn.totalJourneyDays,
             isMyStageApproved: data['isMyStageApproved'] == true,
@@ -793,7 +801,7 @@ class RoadmapController extends ChangeNotifier {
       name: name,
       relationship: relationship,
       invitedAt: DateTime.now(),
-      isInvitationAccepted: true,
+      isInvitationAccepted: false,
     );
 
     _connections[connectionId] = conn.copyWith(
@@ -837,6 +845,7 @@ class RoadmapController extends ChangeNotifier {
           'matchId': connectionId,
           'scheduledAt': scheduledTime.toIso8601String(),
           'waliName': chaperoneName,
+          'waliRelationship': _normalizeRelationship(conn.waliDetails?.relationship),
           if (waliEmail != null && waliEmail.trim().isNotEmpty) 'waliEmail': waliEmail.trim(),
           if (note != null && note.trim().isNotEmpty) 'agendaNote': note.trim(),
         },
@@ -853,6 +862,7 @@ class RoadmapController extends ChangeNotifier {
               chaperoneName: chaperoneName,
               agendaNote: note ?? 'Initial respectful family introduction and values conversation.',
               isConfirmed: true,
+              isWaliInvited: waliEmail != null && waliEmail.trim().isNotEmpty,
             ),
             updatedAt: DateTime.now(),
           );
@@ -879,6 +889,50 @@ class RoadmapController extends ChangeNotifier {
     }
   }
 
+  /// Server accepts only these relationship values.
+  String _normalizeRelationship(String? rel) {
+    const allowed = ['Father', 'Brother', 'Uncle', 'Guardian', 'Other'];
+    final r = (rel ?? '').trim().toLowerCase();
+    for (final a in allowed) {
+      if (a.toLowerCase() == r) return a;
+    }
+    return r.isEmpty ? 'Father' : 'Other';
+  }
+
+  /// Cancel the upcoming Barakah Room meeting so a new time can be chosen.
+  Future<RoadmapActionResult> cancelBarakahMeeting(String connectionId) async {
+    final conn = _connections[connectionId];
+    final meetingId = conn?.barakahMeeting?.meetingId;
+    if (conn == null || meetingId == null || meetingId.isEmpty) {
+      return const RoadmapActionResult(success: false, message: 'No meeting to cancel.');
+    }
+    try {
+      final res = await ServiceLocator.networkCaller.postRequest<Map<String, dynamic>>(
+        endpoint: ApiEndpoints.roadmapBarakahCancel(meetingId),
+      );
+      if (res.isSuccess) {
+        _connections[connectionId] = conn.copyWith(
+          clearBarakahMeeting: true,
+          updatedAt: DateTime.now(),
+        );
+        notifyListeners();
+        return const RoadmapActionResult(
+          success: true,
+          message: 'Meeting cancelled. You can pick a new time.',
+        );
+      }
+      return RoadmapActionResult(
+        success: false,
+        message: res.message ?? 'Could not cancel the meeting.',
+      );
+    } catch (_) {
+      return const RoadmapActionResult(
+        success: false,
+        message: 'Could not reach server to cancel the meeting.',
+      );
+    }
+  }
+
   /// Fetch Agora join token & channelName for a scheduled Barakah Room meeting
   Future<Map<String, String>?> getBarakahRoomJoinToken(
     String matchId,
@@ -893,8 +947,10 @@ class RoadmapController extends ChangeNotifier {
         if (progressRes.isSuccess && progressRes.data != null) {
           final pData = progressRes.data!['data'] ?? progressRes.data!;
           final List meetings = pData['meetings'] as List? ?? [];
-          if (meetings.isNotEmpty) {
-            resolvedId = meetings.first['id']?.toString() ?? meetings.first['_id']?.toString();
+          for (final m in meetings) {
+            if (m is! Map || m['isCompleted'] == true || m['isCancelled'] == true) continue;
+            resolvedId = m['id']?.toString() ?? m['_id']?.toString();
+            break;
           }
         }
       }

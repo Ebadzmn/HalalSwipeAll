@@ -2,8 +2,11 @@ class ApiEndpoints {
   ApiEndpoints._();
 
   // Base API Configuration
-  static const String baseUrl =
-      'https://api.ebadzmn.live/api/v1'; // For Android Emulator, change to localhost/IP or Prod URL
+  // For local testing: flutter run --dart-define=API_BASE_URL=http://localhost:4002/api/v1
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://api.ebadzmn.live/api/v1',
+  );
 
   // Timeout configurations
   static const Duration connectTimeout = Duration(seconds: 20);
@@ -85,9 +88,12 @@ class ApiEndpoints {
   static const String roadmapBarakahSchedule = '/roadmap/barakah-room/schedule';
   static String roadmapBarakahToken(String meetingId) =>
       '/roadmap/barakah-room/token/$meetingId';
+  static String roadmapBarakahCancel(String meetingId) =>
+      '/roadmap/barakah-room/$meetingId/cancel';
 
   // Azura AI Pre-marital Advisor Endpoints
   static const String azuraAsk = '/azura/ask';
+  static const String azuraSettings = '/azura/settings';
   static const String azuraSessions = '/azura/sessions';
   static String azuraSession(String sessionId) => '/azura/sessions/$sessionId';
 }

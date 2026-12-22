@@ -124,6 +124,11 @@ export class RoadmapController {
     ResponseBuilder.success(res, result, 'Wali invitation sent');
   };
 
+  static cancelBarakahMeeting = async (req: AuthenticatedRequest, res: Response): Promise<void> => {
+    const result = await barakahRoomService.cancelMeeting(req.user!.id, req.params.meetingId);
+    ResponseBuilder.success(res, result, 'Barakah Room meeting cancelled');
+  };
+
   static requestWaliOtp = async (req: Request, res: Response): Promise<void> => {
     const { inviteToken } = req.body;
     const result = await barakahRoomService.requestWaliOtp(inviteToken);

@@ -15,11 +15,15 @@ class VideoCallPage extends StatefulWidget {
   final bool isIncoming;
   final String? incomingChannelName;
   final String? incomingToken;
+  /// Barakah Room: multi-party room. No ring/accept/end signalling, no chat
+  /// call summary, and one person leaving does not end it for the others.
+  final bool isBarakahRoom;
 
   const VideoCallPage({
     super.key,
     required this.item,
     this.isIncoming = false,
+    this.isBarakahRoom = false,
     this.incomingChannelName,
     this.incomingToken,
   });
@@ -46,6 +50,7 @@ class _VideoCallPageState extends State<VideoCallPage> {
   bool _isFrontCamera = true;
   bool _isCallEnded = false;
   int? _remoteUid;
+  final List<int> _remoteUids = [];
   String _channelName = '';
   String _callStatusText = 'Connecting camera...';
 
@@ -84,13 +89,21 @@ class _VideoCallPageState extends State<VideoCallPage> {
     _agoraService.onJoinChannelSuccess = (uid) {
       if (mounted && !_isCallEnded) {
         setState(() {
-          _callStatusText = widget.isIncoming ? 'Connected' : 'Ringing...';
+          _callStatusText = widget.isBarakahRoom
+              ? 'Waiting for others to join...'
+              : (widget.isIncoming ? 'Connected' : 'Ringing...');
         });
       }
     };
 
     _agoraService.onUserJoined = (uid) {
       if (mounted && !_isCallEnded) {
+        if (!_remoteUids.contains(uid)) _remoteUids.add(uid);
+        // In a group room keep showing the current speaker tile; just record the newcomer.
+        if (widget.isBarakahRoom && _remoteUid != null && _remoteUid != uid) {
+          setState(() {});
+          return;
+        }
         // Initialize persistent remote controller once
         _remoteController?.dispose();
         _remoteController = VideoViewController.remote(
@@ -125,33 +138,57 @@ class _VideoCallPageState extends State<VideoCallPage> {
     };
 
     _agoraService.onUserOffline = (uid) {
+      if (mounted && !_isCallEnded && widget.isBarakahRoom) {
+        _remoteUids.remove(uid);
+        if (_remoteUid == uid) {
+          _remoteController?.dispose();
+          _remoteController = null;
+          final next = _remoteUids.isNotEmpty ? _remoteUids.first : null;
+          if (next != null && _agoraService.engine != null) {
+            _remoteController = VideoViewController.remote(
+              rtcEngine: _agoraService.engine!,
+              canvas: VideoCanvas(uid: next),
+              connection: RtcConnection(channelId: _channelName),
+            );
+          }
+          setState(() {
+            _remoteUid = next;
+            if (next == null) _callStatusText = 'Waiting for others to join...';
+          });
+        } else {
+          setState(() {});
+        }
+        return;
+      }
       if (mounted && !_isCallEnded) {
         developer.log('👋 [VideoCallPage] Partner went offline, terminating call gracefully');
         _terminateCall(reason: 'Partner left call');
       }
     };
 
-    // 3. Setup Socket Callbacks
-    _socketService.onCallAccepted = (data) {
-      if (mounted && !_isCallEnded) {
-        setState(() {
-          _callStatusText = 'Connected';
-          if (data['receiverName'] != null && data['receiverName'].toString().isNotEmpty) {
-            _displayName = data['receiverName'];
-          }
-          if (data['receiverAvatar'] != null && data['receiverAvatar'].toString().isNotEmpty) {
-            _displayAvatar = data['receiverAvatar'];
-          }
-        });
-      }
-    };
+    // 3. Setup Socket Callbacks (1-to-1 calls only)
+    if (!widget.isBarakahRoom) {
+      _socketService.onCallAccepted = (data) {
+        if (mounted && !_isCallEnded) {
+          setState(() {
+            _callStatusText = 'Connected';
+            if (data['receiverName'] != null && data['receiverName'].toString().isNotEmpty) {
+              _displayName = data['receiverName'];
+            }
+            if (data['receiverAvatar'] != null && data['receiverAvatar'].toString().isNotEmpty) {
+              _displayAvatar = data['receiverAvatar'];
+            }
+          });
+        }
+      };
 
-    _socketService.onCallEnded = (data) {
-      if (mounted && !_isCallEnded) {
-        developer.log('🛑 [VideoCallPage] Remote call_ended received, closing screen');
-        _terminateCall(reason: data['reason'] ?? 'Call ended by remote user');
-      }
-    };
+      _socketService.onCallEnded = (data) {
+        if (mounted && !_isCallEnded) {
+          developer.log('🛑 [VideoCallPage] Remote call_ended received, closing screen');
+          _terminateCall(reason: data['reason'] ?? 'Call ended by remote user');
+        }
+      };
+    }
 
     // 4. Fetch Token & Initialize Engine
     String? token = widget.incomingToken;
@@ -181,7 +218,8 @@ class _VideoCallPageState extends State<VideoCallPage> {
       isVideo: true,
     );
 
-    // 5. Send Socket Signaling
+    // 5. Send Socket Signaling (not for the Barakah group room)
+    if (widget.isBarakahRoom) return;
     final targetReceiverId = widget.item.partnerUserId ?? widget.item.id;
 
     if (widget.isIncoming) {
@@ -229,8 +267,8 @@ class _VideoCallPageState extends State<VideoCallPage> {
     _callTimer?.cancel();
     _callTimer = null;
 
-    // 2. Optionally notify other peer & record duration
-    if (sendSocketSignal) {
+    // 2. Optionally notify other peer & record duration (never for Barakah group room)
+    if (sendSocketSignal && !widget.isBarakahRoom) {
       try {
         final targetReceiverId = widget.item.partnerUserId ?? widget.item.id;
         _socketService.sendCallEnd(
@@ -250,7 +288,7 @@ class _VideoCallPageState extends State<VideoCallPage> {
     // 3. Clear listeners to prevent cascading callbacks
     _agoraService.onUserOffline = null;
     _agoraService.onUserJoined = null;
-    _socketService.onCallEnded = null;
+    if (!widget.isBarakahRoom) _socketService.onCallEnded = null;
 
     // 4. Safely detach and leave Agora channel
     try {

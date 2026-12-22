@@ -9,3 +9,13 @@ export const azuraAskSchema = z.object({
   }),
 });
 
+export const azuraSettingsSchema = z.object({
+  body: z
+    .object({
+      consent: z.boolean().optional(),
+      shareMyProfile: z.boolean().optional(),
+      shareMatchProfile: z.boolean().optional(),
+    })
+    .strict()
+    .refine((b) => Object.keys(b).length > 0, 'Nothing to update'),
+});

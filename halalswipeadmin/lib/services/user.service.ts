@@ -3,13 +3,8 @@ import { User, Profile, UserFilterParams } from '../types';
 
 export const userService = {
   async getUsers(params?: UserFilterParams): Promise<{ users: (User & { profile?: Profile })[]; total: number }> {
-    try {
-      const res = await apiClient.get('/admin/users', { params });
-      return res.data?.data || res.data || { users: [], total: 0 };
-    } catch {
-      // Fallback empty
-      return { users: [], total: 0 };
-    }
+    const res = await apiClient.get('/admin/users', { params });
+    return res.data?.data || res.data || { users: [], total: 0 };
   },
 
   async getUserById(id: string): Promise<User & { profile?: Profile }> {
@@ -18,14 +13,10 @@ export const userService = {
   },
 
   async getPendingVerifications(status?: string): Promise<any[]> {
-    try {
-      const res = await apiClient.get('/admin/verifications', {
-        params: status ? { status } : undefined,
-      });
-      return res.data?.data || res.data || [];
-    } catch {
-      return [];
-    }
+    const res = await apiClient.get('/admin/verifications', {
+      params: status ? { status } : undefined,
+    });
+    return res.data?.data || res.data || [];
   },
 
   async reviewVerification(

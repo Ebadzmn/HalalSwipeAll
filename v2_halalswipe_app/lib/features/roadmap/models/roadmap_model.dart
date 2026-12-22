@@ -205,6 +205,9 @@ class BarakahRoomMeeting {
   final String chaperoneName;
   final bool isConfirmed;
   final String agendaNote;
+  /// True only after the invited Wali verified the email OTP.
+  final bool isWaliAccepted;
+  final bool isWaliInvited;
 
   const BarakahRoomMeeting({
     this.meetingId,
@@ -212,6 +215,8 @@ class BarakahRoomMeeting {
     required this.meetingTitle,
     required this.chaperoneName,
     this.isConfirmed = true,
+    this.isWaliAccepted = false,
+    this.isWaliInvited = false,
     this.agendaNote = 'Initial respectful family introduction and values conversation.',
   });
 }
@@ -430,6 +435,7 @@ class SeriousConnection {
     List<String>? compatibilityExplanations,
     WaliInvitationDetails? waliDetails,
     BarakahRoomMeeting? barakahMeeting,
+    bool clearBarakahMeeting = false,
     DateTime? startedAt,
     DateTime? updatedAt,
     DateTime? pausedAt,
@@ -459,7 +465,7 @@ class SeriousConnection {
       compatibilityExplanations:
           compatibilityExplanations ?? this.compatibilityExplanations,
       waliDetails: waliDetails ?? this.waliDetails,
-      barakahMeeting: barakahMeeting ?? this.barakahMeeting,
+      barakahMeeting: clearBarakahMeeting ? null : (barakahMeeting ?? this.barakahMeeting),
       startedAt: startedAt ?? this.startedAt,
       updatedAt: updatedAt ?? this.updatedAt,
       pausedAt: pausedAt ?? this.pausedAt,
