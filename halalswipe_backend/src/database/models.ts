@@ -441,9 +441,14 @@ export interface IBarakahMeeting extends Document {
   waliOtpHash?: string;
   waliOtpExpiresAt?: Date;
   waliOtpAttempts: number;
+  waliOtpSentAt?: Date;
   isInvitationAccepted: boolean;
   agendaNote?: string;
   isCompleted: boolean;
+  cancelledAt?: Date;
+  cancelledBy?: mongoose.Types.ObjectId;
+  reminder24hSentAt?: Date;
+  reminder1hSentAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -464,12 +469,19 @@ const BarakahMeetingSchema = new Schema<IBarakahMeeting>(
     waliOtpHash: { type: String, select: false },
     waliOtpExpiresAt: { type: Date },
     waliOtpAttempts: { type: Number, default: 0 },
+    waliOtpSentAt: { type: Date },
     isInvitationAccepted: { type: Boolean, default: false },
     agendaNote: { type: String, default: 'Initial respectful family introduction and values conversation.' },
     isCompleted: { type: Boolean, default: false },
+    cancelledAt: { type: Date },
+    cancelledBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    reminder24hSentAt: { type: Date },
+    reminder1hSentAt: { type: Date },
   },
   { timestamps: true },
 );
+
+BarakahMeetingSchema.index({ isCompleted: 1, scheduledAt: 1 });
 
 // ================= MESSAGE MODEL =================
 export interface IMessage extends Document {
@@ -528,6 +540,46 @@ const AzuraSessionSchema = new Schema<IAzuraSession>(
   },
   { timestamps: true },
 );
+
+AzuraSessionSchema.index({ userId: 1, updatedAt: -1 });
+
+// ================= AZURA CONSENT, PRIVACY & USAGE =================
+export interface IAzuraSettings extends Document {
+  userId: mongoose.Types.ObjectId;
+  /** Version of the consent text the user agreed to; unset = no consent. */
+  consentVersion?: number;
+  consentAt?: Date;
+  shareMyProfile: boolean;
+  shareMatchProfile: boolean;
+}
+const AzuraSettingsSchema = new Schema<IAzuraSettings>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, unique: true },
+    consentVersion: { type: Number },
+    consentAt: { type: Date },
+    shareMyProfile: { type: Boolean, default: false },
+    shareMatchProfile: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+);
+
+export interface IAzuraUsage extends Document {
+  userId: mongoose.Types.ObjectId;
+  dateKey: string; // YYYY-MM-DD (UTC)
+  count: number;
+  createdAt: Date;
+}
+const AzuraUsageSchema = new Schema<IAzuraUsage>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    dateKey: { type: String, required: true },
+    count: { type: Number, default: 0 },
+  },
+  { timestamps: true },
+);
+// The unique index is what makes the daily limit safe under concurrent requests.
+AzuraUsageSchema.index({ userId: 1, dateKey: 1 }, { unique: true });
+AzuraUsageSchema.index({ createdAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 });
 
 // ================= GUIDED TOPIC ANSWERS & COMPATIBILITY HISTORY =================
 export interface ITopicAnswer extends Document {
@@ -777,6 +829,10 @@ export const BarakahMeeting: Model<IBarakahMeeting> =
 export const Message: Model<IMessage> = mongoose.models.Message || mongoose.model<IMessage>('Message', MessageSchema);
 export const AzuraSession: Model<IAzuraSession> =
   mongoose.models.AzuraSession || mongoose.model<IAzuraSession>('AzuraSession', AzuraSessionSchema);
+export const AzuraSettings: Model<IAzuraSettings> =
+  mongoose.models.AzuraSettings || mongoose.model<IAzuraSettings>('AzuraSettings', AzuraSettingsSchema);
+export const AzuraUsage: Model<IAzuraUsage> =
+  mongoose.models.AzuraUsage || mongoose.model<IAzuraUsage>('AzuraUsage', AzuraUsageSchema);
 export const TopicAnswer: Model<ITopicAnswer> =
   mongoose.models.TopicAnswer || mongoose.model<ITopicAnswer>('TopicAnswer', TopicAnswerSchema);
 export const CompatibilitySnapshot: Model<ICompatibilitySnapshot> =

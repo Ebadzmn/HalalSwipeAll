@@ -27,6 +27,46 @@ import path from 'path';
 
 const app: Application = express();
 
+// Trust Cloudflare Tunnel / reverse proxy headers (CF-Connecting-IP / X-Forwarded-For)
+app.set('trust proxy', 1);
+
+// ---- Barakah Room guest Wali join page (public, no account) ----
+// Mounted before the API helmet so it gets its own CSP: Agora needs https/wss
+// connections, media from blob:, and its SDK is served from this origin.
+const barakahPublicDir = path.join(process.cwd(), 'public', 'barakah-room');
+const agoraSdkFile = path.join(process.cwd(), 'node_modules', 'agora-rtc-sdk-ng', 'AgoraRTC_N-production.js');
+const barakahRouter = express.Router();
+barakahRouter.use(
+  helmet({
+    contentSecurityPolicy: {
+      useDefaults: true,
+      directives: {
+        'default-src': ["'self'"],
+        'script-src': ["'self'"],
+        'style-src': ["'self'", "'unsafe-inline'"],
+        'img-src': ["'self'", 'data:', 'blob:'],
+        'media-src': ["'self'", 'blob:'],
+        'connect-src': ["'self'", 'https:', 'wss:'],
+        'worker-src': ["'self'", 'blob:'],
+        'frame-ancestors': ["'none'"],
+      },
+    },
+    referrerPolicy: { policy: 'no-referrer' },
+  }),
+);
+barakahRouter.use((_req, res, next) => {
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), display-capture=()');
+  next();
+});
+barakahRouter.get('/join', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store'); // page carries the invite token in its URL
+  res.sendFile(path.join(barakahPublicDir, 'join.html'));
+});
+barakahRouter.get('/assets/join.js', (_req: Request, res: Response) => res.sendFile(path.join(barakahPublicDir, 'join.js')));
+barakahRouter.get('/assets/join.css', (_req: Request, res: Response) => res.sendFile(path.join(barakahPublicDir, 'join.css')));
+barakahRouter.get('/assets/agora.js', (_req: Request, res: Response) => res.sendFile(agoraSdkFile, { maxAge: '7d' }));
+app.use('/barakah-room', barakahRouter);
+
 // Security & Core Middlewares
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 app.use(

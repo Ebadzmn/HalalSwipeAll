@@ -64,7 +64,6 @@ class _MyMatchCardItemState extends State<MyMatchCardItem>
             MaterialPageRoute(
               builder: (context) => ProfileDetailPage(
                 profile: profile,
-                isMatched: true,
               ),
             ),
           );

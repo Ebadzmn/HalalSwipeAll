@@ -1237,6 +1237,8 @@ class _ChatDetailPageState extends State<ChatDetailPage> with TickerProviderStat
           }
         });
       } else if (!res.isSuccess && mounted) {
+        // Not delivered: drop the optimistic bubble so it does not look sent.
+        setState(() => _messages.removeWhere((m) => m.id == tempLocalId));
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(res.message ?? 'Could not send message. Please retry.'),
@@ -1246,6 +1248,9 @@ class _ChatDetailPageState extends State<ChatDetailPage> with TickerProviderStat
       }
     } catch (e) {
       debugPrint('❌ [ChatMessage] Error sending message: $e');
+      if (mounted) {
+        setState(() => _messages.removeWhere((m) => m.id == tempLocalId));
+      }
     } finally {
       if (mounted) {
         setState(() => _isSending = false);

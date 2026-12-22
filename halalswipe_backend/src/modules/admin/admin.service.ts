@@ -12,6 +12,9 @@ import {
   UserBlock,
   BarakahMeeting,
   RoadmapProgress,
+  AzuraSession,
+  AzuraSettings,
+  AzuraUsage,
 } from '../../database/models';
 import { NotFoundError } from '../../common/errors/not-found.error';
 import { ForbiddenError } from '../../common/errors/forbidden.error';
@@ -407,6 +410,9 @@ export class AdminService {
       UserBlock.deleteMany({ $or: [{ blockerId: userIdObj }, { blockedId: userIdObj }] }),
       BarakahMeeting.deleteMany({ $or: [{ hostUserId: userIdObj }, { participantUserId: userIdObj }] }),
       RoadmapProgress.deleteMany({ $or: [{ user1Id: userIdObj }, { user2Id: userIdObj }] }),
+      AzuraSession.deleteMany({ userId: userIdObj }),
+      AzuraSettings.deleteMany({ userId: userIdObj }),
+      AzuraUsage.deleteMany({ userId: userIdObj }),
       SafetyReport.deleteMany({ $or: [{ reporterId: userIdObj }, { reportedId: userIdObj }] }),
     ]);
 

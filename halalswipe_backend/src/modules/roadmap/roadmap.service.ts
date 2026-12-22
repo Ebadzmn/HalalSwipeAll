@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { isMeetingOver } from './barakah-room.service';
 import { Match, Profile, RoadmapProgress, BarakahMeeting, RoadmapStage, ITopicDetail } from '../../database/models';
 import { NotFoundError } from '../../common/errors/not-found.error';
 import { BadRequestError } from '../../common/errors/bad-request.error';
@@ -234,7 +235,10 @@ export class RoadmapService {
         waliName: m.waliName,
         waliRelationship: m.waliRelationship,
         isInvitationAccepted: m.isInvitationAccepted,
-        isCompleted: m.isCompleted,
+        waliInvited: Boolean(m.waliEmail),
+        agendaNote: m.agendaNote,
+        isCompleted: m.isCompleted || isMeetingOver(m),
+        isCancelled: Boolean(m.cancelledAt),
       })),
     };
   }

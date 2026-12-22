@@ -19,6 +19,7 @@ import { JwtUtil } from '../../common/utils/jwt.util';
 import { UnauthorizedError } from '../../common/errors/unauthorized.error';
 import { ErrorCodes } from '../../common/constants/error-codes';
 import { User } from '../../database/models';
+import { waliOtpRateLimiter } from '../../middlewares/rate-limiter.middleware';
 
 const router = Router();
 
@@ -61,8 +62,8 @@ const barakahTokenAuthMiddleware = async (
 };
 
 // Public Guest Wali Magic-Link + OTP verification endpoints
-router.post('/barakah-room/wali/request-otp', validate(requestWaliOtpSchema), asyncHandler(RoadmapController.requestWaliOtp));
-router.post('/barakah-room/wali/verify-otp', validate(verifyWaliOtpSchema), asyncHandler(RoadmapController.verifyWaliOtp));
+router.post('/barakah-room/wali/request-otp', waliOtpRateLimiter, validate(requestWaliOtpSchema), asyncHandler(RoadmapController.requestWaliOtp));
+router.post('/barakah-room/wali/verify-otp', waliOtpRateLimiter, validate(verifyWaliOtpSchema), asyncHandler(RoadmapController.verifyWaliOtp));
 
 // Accepts either Match User JWT or verified Guest Wali JWT (authorization enforced in service)
 router.get('/barakah-room/token/:meetingId', barakahTokenAuthMiddleware, asyncHandler(RoadmapController.getMeetingToken));
@@ -83,6 +84,7 @@ router.post('/:matchId/recalculate-compatibility', asyncHandler(RoadmapControlle
 router.post('/:matchId/nikah-task-toggle', asyncHandler(RoadmapController.toggleNikahTask));
 
 router.post('/barakah-room/schedule', validate(scheduleMeetingSchema), asyncHandler(RoadmapController.scheduleBarakahMeeting));
+router.post('/barakah-room/:meetingId/cancel', asyncHandler(RoadmapController.cancelBarakahMeeting));
 router.post('/barakah-room/:meetingId/invite-wali', validate(inviteWaliSchema), asyncHandler(RoadmapController.inviteWali));
 
 export const roadmapRoutes = router;

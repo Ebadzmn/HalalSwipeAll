@@ -34,7 +34,16 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().default('gemini-3.1-flash-lite'),
 
+  /** Azura AI replies each user may receive per UTC day. */
+  AZURA_DAILY_LIMIT: z.coerce.number().int().positive().default(20),
+
   APP_WEB_URL: z.string().default('https://app.halalswipe.com'),
+  // Public base URL where the backend serves the Wali join page (/barakah-room/join).
+  WALI_JOIN_BASE_URL: z.string().optional(),
+  BARAKAH_REMINDER_JOB_ENABLED: z
+    .string()
+    .default('true')
+    .transform((v) => v !== 'false'),
   RESEND_API_KEY: z.string().optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.string().default('587'),

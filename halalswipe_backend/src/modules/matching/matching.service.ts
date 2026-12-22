@@ -8,6 +8,7 @@ import { NotFoundError } from '../../common/errors/not-found.error';
 import { calculateAge, formatProfileLocation, resolveDisplayPhotos } from '../../common/utils/profile-fields';
 import { getIO } from '../../sockets/socket.server';
 import mongoose from 'mongoose';
+import { hasMutualLike } from '../../common/utils/match-guard.util';
 import { env } from '../../config/env.config';
 
 export interface FeedFilters {
@@ -520,6 +521,7 @@ export class MatchingService {
       if (partnerId.toString() === userId) {
         continue;
       }
+      if (!(await hasMutualLike(userId, partnerId.toString()))) continue;
       const partnerProfile = await Profile.findOne({ userId: partnerId });
       if (!partnerProfile) continue;
       if (expectedOppositeGender && partnerProfile.gender !== expectedOppositeGender) {

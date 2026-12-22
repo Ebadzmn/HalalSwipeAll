@@ -296,7 +296,7 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
                           style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: const Color(0xFF166534)),
                         ),
                         Text(
-                          'Status: Chaperone Invitation Connected',
+                          'Saved. The invite email is sent when you schedule the meeting.',
                           style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF15803D)),
                         ),
                       ],
@@ -392,7 +392,7 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Coordinate a convenient time for both sides and your Wali. Automated reminders are sent 24 hours and 1 hour prior.',
+            'Pick a convenient time for both sides and your Wali. Both of you get reminders 24 hours and 1 hour before; the Wali gets the invite and reminders by email (no app needed).',
             style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.mutedText),
           ),
           const SizedBox(height: 16),
@@ -419,8 +419,37 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Time: Friday, 8:00 PM (InshaAllah)\nChaperone: ${meeting.chaperoneName}\nAgenda: ${meeting.agendaNote}',
+                    'Time: ${_formatMeetingTime(meeting.scheduledAt)} (InshaAllah)\n'
+                    'Chaperone: ${meeting.chaperoneName}\n'
+                    'Wali: ${!meeting.isWaliInvited ? 'No email invite sent' : meeting.isWaliAccepted ? 'Verified & joined the invite' : 'Invite sent, waiting for Wali to verify'}\n'
+                    'Agenda: ${meeting.agendaNote}',
                     style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF1E3A8A), height: 1.4),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Cancel this meeting?'),
+                            content: const Text('Your partner will be notified, and you can pick a new time.'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+                              TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cancel meeting')),
+                            ],
+                          ),
+                        );
+                        if (confirm != true || !context.mounted) return;
+                        final res = await widget.controller.cancelBarakahMeeting(widget.connection.connectionId);
+                        if (!context.mounted) return;
+                        showRoadmapResultSnackBar(context, res);
+                        if (res.success) setState(() {});
+                      },
+                      icon: const Icon(Icons.event_busy_rounded, size: 16, color: Color(0xFFB91C1C)),
+                      label: const Text('Cancel / Reschedule', style: TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w600)),
+                    ),
                   ),
                 ],
               ),
@@ -435,7 +464,7 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
               onTap: () async {
                 final res = await widget.controller.scheduleBarakahMeeting(
                   widget.connection.connectionId,
-                  scheduledTime: DateTime.now().add(const Duration(days: 2)),
+                  scheduledTime: _nextFridayEvening(),
                   chaperoneName: widget.connection.waliDetails?.name ?? 'Father',
                   waliEmail: _waliEmailController.text.trim(),
                 );
@@ -572,7 +601,7 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Secure, encrypted 3-party or multi-party video call with your Wali present as chaperone.',
+            'Group video call with your Wali present as chaperone. Leaving does not end the room for others.',
             style: GoogleFonts.inter(fontSize: 12.5, color: AppColors.mutedText),
           ),
           const SizedBox(height: 18),
@@ -593,7 +622,7 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Encrypted video channel with chaperone audit logging.',
+                  'Private video room. Only the two of you and the verified Wali can join.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.inter(fontSize: 12, color: AppColors.mutedText),
                 ),
@@ -628,6 +657,7 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
                             isOnline: true,
                           ),
                           isIncoming: true,
+                          isBarakahRoom: true,
                           incomingChannelName: joinData['channelName'],
                           incomingToken: joinData['token'],
                         ),
@@ -707,6 +737,27 @@ class _Stage6InvolveFamilyViewState extends State<Stage6InvolveFamilyView> {
         ],
       ),
     );
+  }
+
+  static const _weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  static const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  String _formatMeetingTime(DateTime t) {
+    final local = t.toLocal();
+    final h = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final m = local.minute.toString().padLeft(2, '0');
+    final ampm = local.hour >= 12 ? 'PM' : 'AM';
+    return '${_weekdays[local.weekday - 1]}, ${local.day} ${_months[local.month - 1]}, $h:$m $ampm';
+  }
+
+  /// Upcoming Friday at 8:00 PM (next week's if this Friday's slot has passed).
+  DateTime _nextFridayEvening() {
+    final now = DateTime.now();
+    var d = DateTime(now.year, now.month, now.day, 20);
+    while (d.weekday != DateTime.friday || !d.isAfter(now)) {
+      d = d.add(const Duration(days: 1));
+    }
+    return d;
   }
 
   Widget _buildGuideItem(String title, String desc) {

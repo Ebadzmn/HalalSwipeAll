@@ -913,7 +913,7 @@ class _HomeMatchCardState extends State<HomeMatchCard>
                     Navigator.of(context).pop();
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Salaam sent to ${widget.profile.name}! Added to your active matches.'),
+                        content: Text('Interest sent to ${widget.profile.name}. You can chat once you both match.'),
                         behavior: SnackBarBehavior.floating,
                         duration: const Duration(milliseconds: 1000),
                       ),
